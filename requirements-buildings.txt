@@ -1,0 +1,20 @@
+# 建筑物提取（可选能力）依赖
+#
+# 不安装不影响系统的其它功能：建筑提取接口会明确报错并提示安装方式，
+# 其余指数处理 / 时序 / InSAR / 矿区专题均照常可用。
+#
+# 安装：
+#     pip install -r requirements-buildings.txt
+#
+# 体积说明：torch 等合计约 400MB 下载量；首次提取时还会自动下载
+# SAM 权重 sam_vit_b_01ec64.pth（375MB）到 models/ 目录，该目录已在
+# .gitignore 中排除。
+#
+# 说明：为何锁定这些行为
+#   * samgeo 自带 SAM1/SAM2/SAM3 三套封装，此处只用 SAM1（vit_b）。
+#   * 不用 [samgeo3]：它额外拉入 transformers 5.0rc、spacy、localtileserver、
+#     triton-windows 等一大串依赖，在 Windows + CPU 环境上风险明显高于收益。
+#   * geopandas 由 samgeo 传入，用于写 Shapefile（自带 .prj/.cpg）。
+segment-geospatial[samgeo]>=1.6,<2
+# SAM2 权重更小、边界更好，但需要额外的 sam2 包；确认要换引擎时再放开下行
+# segment-geospatial[samgeo2]>=1.6,<2

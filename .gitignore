@@ -23,8 +23,12 @@ tools/_synth_*
 # 一次性 UI 排查探针（依赖本机 Edge，非交付物）
 tools/ui_layout_probe*.py
 tools/ui_upload_aoi.py
+tools/ui_bd_import.py
 
 # 编辑器/系统文件
 .DS_Store
 .idea/
 .vscode/
+
+# SAM 模型权重（375MB~2.4GB，体积过大不入库；首次运行自动下载）
+models/

@@ -157,12 +157,33 @@ def _diagnose_band_dir(root: str, bands: dict) -> str:
 def register_scene(scene_id: str, source: str, date: str, cloud, root: str,
                    product_id: str | None = None,
                    provider: str | None = None,
-                   name: str | None = None) -> dict:
-    bands = scan_bands(root)
-    if "red" not in bands or "nir" not in bands:
-        diag = _diagnose_band_dir(root, bands)
-        raise RuntimeError(
-            f"场景 {scene_id} 缺少红/近红外波段文件，无法处理。{diag}")
+                   name: str | None = None,
+                   bands_override: dict | None = None) -> dict:
+    """注册一景。
+
+    bands_override: 直接给出 {波段名: 文件路径}，跳过 scan_bands 的文件名推断。
+    单文件多波段 GeoTIFF（GF-2 PMS、无人机正射）拆波段后的产物文件名形如
+    xxx_band1.tif，文件名里没有红/近红标记，靠命名规则必然识别失败，
+    因此这类导入必须显式传映射。
+    """
+    if bands_override:
+        bands = {k: v for k, v in bands_override.items() if v and os.path.exists(v)}
+        # 显式导入才放宽：无人机 RGB 正射没有近红外是常态，
+        # 建筑提取可用（亮度兜底），但植被指数算不了 —— 由前端提示。
+        if "red" not in bands:
+            raise RuntimeError(
+                f"场景 {scene_id} 导入失败：拆出的波段只有 {sorted(bands)}，"
+                "至少需要 red（多波段影像的波段顺序请在前端指定）")
+        missing = [k for k in ("green", "blue") if k not in bands]
+        if missing:
+            raise RuntimeError(
+                f"场景 {scene_id} 导入失败：缺少 {missing} 波段，无法合成真彩色影像")
+    else:
+        bands = scan_bands(root)
+        if "red" not in bands or "nir" not in bands:
+            diag = _diagnose_band_dir(root, bands)
+            raise RuntimeError(
+                f"场景 {scene_id} 缺少红/近红外波段文件，无法处理。{diag}")
     scene = {
         "scene_id": scene_id,
         # 展示用名称：与检索结果里的产品名一致（Landsat 形如 LC08_L2SP_127034_..._02_T1）

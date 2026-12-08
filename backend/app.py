@@ -43,6 +43,8 @@ from . import coverage as coverage_mod
 from . import spatial_match as spatial_match_mod
 from . import mining
 from . import eco
+from . import buildings
+from . import importer
 from . import scheduler as sched
 from .tasks import (create_task, get_task, list_tasks, recover_tasks,
                     register_task_factory, request_cancel, retry_task,
@@ -2697,10 +2699,222 @@ def _rebuild_ml(payload: dict):
                             payload.get("max_per_class", 20000))
 
 
+# ---------------- 建筑物识别（SAM 出几何 + 光谱出语义 → Shapefile） ----------------
+class BuildingsIn(BaseModel):
+    scene_id: str | None = None
+    scene_ids: list[str] | None = None
+    bbox: list[float] | None = Field(None, max_length=4)
+    options: dict | None = None       # 全局读取选项（掩膜等）
+    params: dict | None = None        # 提取参数，见 /api/buildings/params
+    clip: dict | None = None          # 可选：按边界多边形裁剪
+
+
+@app.get("/api/buildings/params")
+def api_buildings_params():
+    """提取参数默认值、分辨率门槛与 SHP 字段表（前端面板由此驱动）"""
+    return buildings.params_payload()
+
+
+# ---------------- 单文件多波段影像导入（GF-2 PMS / 无人机正射） ----------------
+# 为什么不让用户去「检索下载」页走既有上传：那条通道要求「一波段一文件」且靠
+# 文件名推断波段，而多波段 GeoTIFF 的文件名里没有任何波段标记，必然注册失败。
+def _import_tmp_root() -> str:
+    from .config import DATA_DIR
+    p = os.path.join(DATA_DIR, "_import_tmp")
+    os.makedirs(p, exist_ok=True)
+    return p
+
+
+def _token_dir(token: str) -> str:
+    if not re.match(r"^[0-9a-f]{16,64}$", token or ""):
+        raise HTTPException(400, "上传标识不合法")
+    p = os.path.join(_import_tmp_root(), token)
+    if not os.path.isdir(p):
+        raise HTTPException(404, "上传已过期，请重新选择影像")
+    return p
+
+
+def _purge_import_tmp(days: int = 7) -> None:
+    """清理过期上传缓存，避免大影像长期占盘"""
+    root = _import_tmp_root()
+    cutoff = time.time() - days * 86400
+    for name in os.listdir(root):
+        d = os.path.join(root, name)
+        try:
+            if os.path.isdir(d) and os.path.getmtime(d) < cutoff:
+                shutil.rmtree(d, ignore_errors=True)
+        except OSError:
+            continue
+
+
+@app.post("/api/buildings/probe-tif")
+async def api_buildings_probe_tif(file: UploadFile = File(...)):
+    """上传多波段影像并探测波段：先让用户确认波段顺序，再正式导入。
+
+    不做「直接导入」是因为波段顺序猜错会让红蓝互换、NDVI 完全失真，
+    而单文件动辄上 GB，重新上传代价太高 —— 所以先落临时目录换 token，
+    用户确认顺序后用同一 token 导入，无需二次上传。
+    """
+    name = os.path.basename(file.filename or "")
+    if not name.lower().endswith((".tif", ".tiff")):
+        raise HTTPException(400, f"{name} 不是 TIF 文件，仅支持 .tif/.tiff")
+    _purge_import_tmp()
+    token = secrets.token_hex(16)
+    d = os.path.join(_import_tmp_root(), token)
+    os.makedirs(d, exist_ok=True)
+    src = os.path.join(d, "src.tif")
+    try:
+        with open(src, "wb") as fout:
+            while chunk := await file.read(16 * 1024 * 1024):
+                fout.write(chunk)
+        info = importer.probe(src)
+    except Exception as e:
+        shutil.rmtree(d, ignore_errors=True)
+        raise HTTPException(400, f"{name} 读取失败：{e}")
+    return {"token": token, "filename": name, "probe": info}
+
+
+class BuildingsImportIn(BaseModel):
+    token: str
+    band_order: str | None = None      # bgrn / rgb / rgba / bgr / nrg
+    name: str | None = None
+    date: str | None = None
+    scene_id: str | None = None
+
+
+@app.post("/api/buildings/import-tif")
+def api_buildings_import_tif(p: BuildingsImportIn):
+    """按指定波段顺序把临时上传的影像拆波段并注册为场景"""
+    d = _token_dir(p.token)
+    src = os.path.join(d, "src.tif")
+    if not os.path.isfile(src):
+        raise HTTPException(404, "上传已过期，请重新选择影像")
+    if p.scene_id:
+        _safe_comp(p.scene_id, "场景标识")
+    try:
+        res = importer.import_tif(
+            src, name=p.name or "imported.tif", band_order=p.band_order,
+            date=p.date, scene_id=p.scene_id)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(400, f"导入失败：{e}")
+    res["preview_url"] = (f"/api/buildings/preview/{res['scene_id']}"
+                          if res.get("preview") else None)
+    return res
+
+
+@app.get("/api/buildings/preview/{scene_id}")
+def api_buildings_preview(scene_id: str):
+    """真彩色预览：波段顺序选错时，用户看一眼颜色就能发现"""
+    _safe_comp(scene_id, "场景标识")
+    from .config import UPLOAD_DIR
+    p = os.path.join(UPLOAD_DIR, scene_id, "preview_rgb.png")
+    if not os.path.isfile(p):
+        raise HTTPException(404, "该场景没有导入预览图")
+    return FileResponse(p, media_type="image/png")
+
+
+@app.get("/api/buildings/scene-info/{scene_id}")
+def api_buildings_scene_info(scene_id: str):
+    """单景地面分辨率预检：让用户在提交前就知道这景能不能出单体建筑"""
+    _safe_comp(scene_id, "场景标识")
+    try:
+        return buildings.scene_resolution(scene_id)
+    except RuntimeError as e:
+        raise HTTPException(404, str(e))
+
+
+@app.post("/api/buildings/extract")
+def api_buildings_extract(p: BuildingsIn):
+    """提交建筑提取任务：CPU 上按块跑 SAM，耗时随框选范围线性增长"""
+    ids = [s for s in ([p.scene_id] if p.scene_id else []) + (p.scene_ids or []) if s]
+    if not ids:
+        raise HTTPException(400, "请先选择一个场景")
+    if len(set(ids)) > 1:
+        # 建筑成果是单景矢量，多景同时跑会产出互相覆盖的同名 SHP
+        raise HTTPException(400, "建筑提取一次只支持一景，请逐个场景执行")
+    sid = ids[0]
+    if not get_scene(sid):
+        raise HTTPException(404, "场景不存在或已被删除")
+    gopts, _ = _split_options(p.options)
+    clip_ctx = _resolve_clip(p.clip)
+    params = buildings.clean_params(p.params)
+    # 提交前先用原始分辨率拦一道：分辨率不足时任务注定失败，没必要占一个
+    # 任务位并往历史里塞一条失败记录。任务内还有一道同样的守卫（防降采样）。
+    pre = buildings.scene_resolution(sid)
+    if pre.get("quality") == "coarse" and not params["allow_coarse"]:
+        raise HTTPException(400, pre["message"])
+    payload = {"scene_ids": [sid], "bbox": p.bbox, "options": p.options,
+               "params": params, "clip": _clip_for_history(clip_ctx, p.clip)}
+    task_id = create_task("buildings", payload, buildings.run_buildings, sid,
+                          tuple(p.bbox) if p.bbox else None, gopts, params, clip_ctx)
+    entry_id = hist.add("buildings", payload, task_id=task_id)
+    return {"task_id": task_id, "scene_id": sid, "params": params,
+            "history_id": entry_id}
+
+
+@app.get("/api/buildings/result/{scene_id}")
+def api_buildings_result(scene_id: str):
+    """上次提取结果（含 GeoJSON 要素，供地图直接叠加）"""
+    _safe_comp(scene_id, "场景标识")
+    scene = get_scene(scene_id)
+    if not scene:
+        raise HTTPException(404, "场景不存在")
+    d = os.path.join(results_base(scene), "BUILDINGS")
+    rj = os.path.join(d, "buildings.json")
+    gj = os.path.join(d, "buildings.geojson")
+    if not os.path.exists(rj):
+        return {"result": None}
+    with open(rj, encoding="utf-8") as f:
+        info = _json.load(f)
+    feats = []
+    if os.path.exists(gj):
+        try:
+            with open(gj, encoding="utf-8") as f:
+                feats = (_json.load(f) or {}).get("features") or []
+        except Exception:
+            feats = []
+    info["features"] = feats
+    return {"result": info}
+
+
+@app.get("/api/buildings/download/{scene_id}")
+def api_buildings_download(scene_id: str):
+    """下载 SHP 包（shp/shx/dbf/prj/cpg + geojson）"""
+    _safe_comp(scene_id, "场景标识")
+    scene = get_scene(scene_id)
+    if not scene:
+        raise HTTPException(404, "场景不存在")
+    zp = os.path.join(results_base(scene), "BUILDINGS", "buildings.zip")
+    if not os.path.exists(zp):
+        raise HTTPException(404, "还没有提取结果，请先执行一次建筑提取")
+    stem = re.sub(r"[^\w.\-]+", "_", str(scene.get("name") or scene_id))[:48]
+    return FileResponse(zp, media_type="application/zip",
+                        filename=f"buildings_{stem}.zip")
+
+
+def _rebuild_buildings(payload: dict):
+    ids = [s for s in (payload.get("scene_ids") or []) if s]
+    if not ids:
+        raise ValueError("任务参数不足，无法重建建筑提取")
+    gopts, _ = _split_options(payload.get("options"))
+    params = buildings.clean_params(payload.get("params"))
+    bbox = tuple(payload["bbox"]) if payload.get("bbox") else None
+    clip = None
+    if payload.get("clip"):
+        try:
+            clip = _resolve_clip(payload["clip"])
+        except Exception:
+            clip = None
+    return buildings.run_buildings, (ids[0], bbox, gopts, params, clip)
+
+
 for _kind, _factory in (("download", _rebuild_download),
                         ("insar", _rebuild_insar),
                         ("insar_sbas", _rebuild_insar_sbas),
                         ("process", _rebuild_process),
+                        ("buildings", _rebuild_buildings),
                         ("eco_ml_train", _rebuild_ml)):
     register_task_factory(_kind, _factory)
 

@@ -4,12 +4,14 @@ import math
 import os
 import re
 import uuid
+import warnings
 from urllib.parse import quote
 
 import numpy as np
 import rasterio
 from rasterio import windows
 from rasterio.enums import Resampling
+from rasterio.errors import NotGeoreferencedWarning
 from rasterio.transform import Affine
 from rasterio.warp import transform as _warp_transform
 
@@ -596,10 +598,14 @@ def save_geotiff(arr: np.ndarray, profile: dict, path: str) -> None:
 
 def save_png(rgb: np.ndarray, path: str) -> None:
     h, w = rgb.shape[:2]
-    with rasterio.open(path, "w", driver="PNG", height=h, width=w, count=3,
-                       dtype="uint8") as dst:
-        for c in range(3):
-            dst.write(rgb[..., c], c + 1)
+    # rasterio 写 PNG 必然发 NotGeoreferencedWarning（PNG 无地理参考，本就如此）。
+    # 这里显式抑制，否则每次出图都会在调用方（含测试）堆一条无意义告警。
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", category=NotGeoreferencedWarning)
+        with rasterio.open(path, "w", driver="PNG", height=h, width=w, count=3,
+                           dtype="uint8") as dst:
+            for c in range(3):
+                dst.write(rgb[..., c], c + 1)
 
 
 def result_url(scene_id: str, index_name: str, kind: str) -> str:

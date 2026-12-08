@@ -206,6 +206,7 @@ $$(".tab").forEach((b) => {
     if (b.dataset.tab === "process") { loadScenes(); loadResults("UPLOADED"); }
     if (b.dataset.tab === "series") initSeries();
     if (b.dataset.tab === "mining") initMining();
+    if (b.dataset.tab === "buildings") initBuildings();
     if (b.dataset.tab === "eco") initEco();
     if (b.dataset.tab === "insar") initInsar();
     if (b.dataset.tab === "schedule") loadSchedules();
@@ -5130,3 +5131,435 @@ if ($("#tab-dashboard")) initDashboard();
 injectStaticDocButtons();
 $("#doc-close")?.addEventListener("click", () => closeModal($("#doc-modal")));
 $("#doc-ok")?.addEventListener("click", () => closeModal($("#doc-modal")));
+
+/* ==================== 建筑提取（SAM 出几何 + 光谱出语义 → SHP） ==================== */
+/* 三条设计约束，都是踩过的坑：
+   1. 本页地图必须独立于「检索下载」页的 #map。Leaflet 图层实例不能同时挂在两张
+      地图上（会从原地图上被摘走），且在 display:none 容器里量到的尺寸是 0，
+      所以这里自建底图、切换页签时 invalidateSize。
+   2. 先查分辨率再允许提交。10m/30m 影像做单体建筑是伪成果——后端会拒绝，
+      但等到提交后才报错是浪费用户时间，所以选场景时就先探一次。
+   3. 提取是长任务（CPU 上每块 20~60s），走任务轮询；失败时把后端 error
+      原样显示，因为文案里已经写明了怎么补救。 */
+let bdMap = null, bdRect = null, bdLayer = null, bdCleanup = null;
+let bdBbox = null, bdSceneId = null, bdPolling = false, bdInfo = null;
+
+function bdStatus(msg, kind) {
+  const el = $("#bd-status");
+  if (!el) return;
+  el.classList.remove("err", "ok");
+  if (kind) el.classList.add(kind);
+  el.textContent = msg || "";
+}
+
+function bdInitMap() {
+  if (bdMap) {
+    setTimeout(() => { try { bdMap.invalidateSize(); } catch {} }, 60);
+    return;
+  }
+  const seed = ["w-x1", "w-y1", "w-x2", "w-y2"].map((i) => $("#" + i) ? parseFloat($("#" + i).value) : NaN);
+  const ok = !validateBbox(seed);
+  const center = ok ? [(seed[1] + seed[3]) / 2, (seed[0] + seed[2]) / 2] : [38.26, 109.49];
+  bdMap = L.map("bd-map", { zoomControl: true }).setView(center, ok ? 14 : 10);
+  // 独立图层实例：复用 BASE_LAYERS 里的对象会把图层从主地图上摘走
+  const sat = L.tileLayer(
+    "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    { attribution: "© ESRI World Imagery", maxZoom: 18 }).addTo(bdMap);
+  const osm = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+    { attribution: "© OpenStreetMap", maxZoom: 18 });
+  L.control.layers({ "卫星影像 ESRI": sat, "OpenStreetMap": osm }, null,
+    { position: "topright", collapsed: true }).addTo(bdMap);
+  bdLayer = L.layerGroup().addTo(bdMap);
+  setTimeout(() => { try { bdMap.invalidateSize(); } catch {} }, 80);
+  // 页签从 display:none 切回来时容器尺寸才定下来，固定延时（60/80ms）经常抢在
+  // 布局完成之前，Leaflet 会按旧尺寸渲染，表现为地图只占容器上半部分。
+  // 用 ResizeObserver 跟随真实尺寸变化，是 Leaflet 官方推荐的解法。
+  if (typeof ResizeObserver !== "undefined") {
+    try {
+      new ResizeObserver(() => { try { bdMap.invalidateSize(); } catch {} })
+        .observe(bdMap.getContainer());
+    } catch {}
+  }
+}
+
+function bdSetBbox(b) {
+  bdBbox = b;
+  if (bdMap) {
+    if (bdRect) bdMap.removeLayer(bdRect);
+    bdRect = L.rectangle([[b[1], b[0]], [b[3], b[2]]],
+      { color: "#f59e0b", weight: 2, fillOpacity: 0.06 }).addTo(bdMap);
+  }
+  const km = Math.round(Math.abs((b[2] - b[0]) * 111.32 *
+    Math.cos(((b[1] + b[3]) / 2) * Math.PI / 180) * (b[3] - b[1]) * 110.54));
+  $("#bd-bbox-text").innerHTML = `框选：${b[0].toFixed(4)}, ${b[1].toFixed(4)} → `
+    + `${b[2].toFixed(4)}, ${b[3].toFixed(4)} · 约 ${escH(km)} km²`;
+  $("#btn-bd-clear").disabled = false;
+}
+
+function bdClearBbox() {
+  bdBbox = null;
+  if (bdMap && bdRect) { bdMap.removeLayer(bdRect); bdRect = null; }
+  $("#bd-bbox-text").textContent = "未选择范围；请在地图上拖框，或勾选「使用检索页 AOI 矩形」";
+  $("#btn-bd-clear").disabled = true;
+}
+
+function bdDraw() {
+  bdInitMap();
+  if (bdCleanup) bdCleanup(true);
+  bdStatus("请在地图上拖拽矩形框选范围（按 Esc 取消）");
+  bdMap.dragging.disable();
+  let start = null, done = false;
+  function finish(cancelled) {
+    if (done) return;
+    done = true;
+    bdMap.off("mousedown", onDown);
+    document.removeEventListener("pointerup", onDocUp);
+    document.removeEventListener("keydown", onKey);
+    bdMap.dragging.enable();
+    bdCleanup = null;
+    if (cancelled) bdStatus("已取消框选");
+  }
+  function onDown(e) { start = e.latlng; bdMap.off("mousedown", onDown); }
+  function onDocUp(e) {
+    if (!start) return;
+    try {
+      if (bdMap.getContainer().contains(e.target)) {
+        const end = bdMap.mouseEventToLatLng(e);
+        const b = [Math.min(start.lng, end.lng), Math.min(start.lat, end.lat),
+                   Math.max(start.lng, end.lng), Math.max(start.lat, end.lat)];
+        if (b[2] - b[0] <= 0 || b[3] - b[1] <= 0) {
+          bdStatus("框选面积过小，请重新拖拽", "err");
+        } else {
+          bdSetBbox(b);
+          bdStatus("已设置提取范围");
+        }
+      } else {
+        bdStatus("已取消框选（鼠标在地图外释放）");
+      }
+    } finally { finish(false); }
+  }
+  function onKey(e) { if (e.key === "Escape") { bdStatus("已取消框选"); finish(true); } }
+  bdMap.on("mousedown", onDown);
+  document.addEventListener("pointerup", onDocUp);
+  document.addEventListener("keydown", onKey);
+  bdCleanup = finish;
+}
+
+function bdParams() {
+  const num = (id, dflt) => {
+    const v = parseFloat($(id) ? $(id).value : "");
+    return Number.isFinite(v) ? v : dflt;
+  };
+  return {
+    area_min: num("#bd-area-min", 20),
+    area_max: num("#bd-area-max", 20000),
+    ndvi_max: num("#bd-ndvi-max", 0.30),
+    bright_min: num("#bd-bright-min", 0.04),
+    rect_snap: num("#bd-rect", 0.82),
+    max_tiles: Math.round(num("#bd-max-tiles", 16)),
+    allow_coarse: !!($("#bd-coarse") && $("#bd-coarse").checked),
+  };
+}
+
+function bdEffBbox() {
+  if (bdBBox) return bdBBox;
+  if ($("#bd-use-aoi") && $("#bd-use-aoi").checked) {
+    const b = ["w-x1", "w-y1", "w-x2", "w-y2"].map((i) => parseFloat($("#" + i).value));
+    if (!validateBbox(b)) return b;
+  }
+  return null;
+}
+
+async function bdCheckScene() {
+  if (!bdSceneId) {
+    $("#bd-gsd-hint").textContent = "请先选择一景";
+    return null;
+  }
+  try {
+    const r = await apiFetch("/api/buildings/scene-info/" + encodeURIComponent(bdSceneId));
+    if (!r.ok) throw new Error("查询失败");
+    const info = await r.json();
+    const el = $("#bd-gsd-hint");
+    el.classList.remove("err");
+    if (info.quality === "coarse") el.classList.add("err");
+    el.textContent = info.message;
+    return info;
+  } catch (e) {
+    $("#bd-gsd-hint").textContent = "分辨率预检失败：" + e.message;
+    return null;
+  }
+}
+
+function bdRenderResult(info) {
+  bdInfo = info;
+  const box = $("#bd-result");
+  if (!info) {
+    box.innerHTML = "还没有提取结果";
+    $("#btn-bd-download").disabled = true;
+    // 地图上的多边形也必须一起清掉：只清文字会让旧轮廓留在影像上，
+    // 用户对着卫星图看会觉得「明明还有成果」，比文字残留更容易误导。
+    if (bdMap && bdLayer) bdLayer.clearLayers();
+    return;
+  }
+  const s = info.stats || {};
+  const warns = (info.warnings || []).map((w) => `<div class="err">${escH(w)}</div>`).join("");
+  box.innerHTML = `<div><b>${escH(s.count || 0)}</b> 个建筑多边形 · `
+    + `总面积 ${escH(fmt(s.area_m2_total, 1))} m² · 均面积 ${escH(fmt(s.area_m2_mean, 1))} m²</div>`
+    + `<div>地面分辨率 ${escH(info.gsd_m)} m · 质量 <b>${escH(info.quality)}</b>`
+    + ` · 直角化 ${escH(s.regularized || 0)} 个 · ${escH(info.generated_at || "")}</div>`
+    + warns;
+  $("#btn-bd-download").disabled = false;
+  // 叠加到地图
+  if (bdMap && bdLayer) {
+    bdLayer.clearLayers();
+    const feats = info.features || [];
+    if (feats.length) {
+      const gj = L.geoJSON({ type: "FeatureCollection", features: feats }, {
+        style: { color: "#38bdf8", weight: 1.5, fillOpacity: 0.15 },
+        onEachFeature: (f, layer) => {
+          const p = f.properties || {};
+          layer.bindTooltip(`BID ${p.BID} · ${fmt(p.AREA_M2, 1)} m² · NDVI ${p.NDVI_MEAN ?? "-"}`,
+            { sticky: true });
+        },
+      }).addTo(bdLayer);
+      try { bdMap.fitBounds(gj.getBounds(), { padding: [20, 20] }); } catch {}
+    }
+  }
+}
+
+async function bdRun() {
+  if (bdPolling) return;
+  if (!bdSceneId) { bdStatus("请先选择一景", "err"); return; }
+  const bbox = bdEffBbox();
+  if (!bbox) { bdStatus("请在地图上框选范围，或勾选「使用检索页 AOI 矩形」", "err"); return; }
+  const btn = $("#btn-bd-run");
+  btn.disabled = true;
+  bdPolling = true;
+  bdStatus("提交任务…");
+  try {
+    const r = await apiFetch("/api/buildings/extract", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ scene_id: bdSceneId, bbox, params: bdParams() }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.detail || ("提交失败 HTTP " + r.status));
+    const tid = data.task_id;
+    let lastMsg = "";
+    for (;;) {
+      await new Promise((res) => setTimeout(res, 1500));
+      const tr = await apiFetch("/api/tasks/" + tid);
+      if (!tr.ok) { bdStatus("任务状态查询失败", "err"); break; }
+      const t = await tr.json();
+      if (t.message && t.message !== lastMsg) { lastMsg = t.message; }
+      bdStatus(`${Math.round((t.progress || 0) * 100)}% ${t.message || ""}`);
+      if (t.status === "done") {
+        bdRenderResult(t.result);
+        bdStatus(`完成：${(t.result?.stats?.count) || 0} 个多边形`, "ok");
+        break;
+      }
+      if (t.status === "failed" || t.status === "interrupted") {
+        bdStatus("提取失败：" + (t.error || t.status), "err");
+        break;
+      }
+      if (t.status === "cancelling" || t.status === "cancelled") {
+        bdStatus("任务已取消");
+        break;
+      }
+    }
+  } catch (e) {
+    bdStatus("提取失败：" + e.message, "err");
+  } finally {
+    btn.disabled = false;
+    bdPolling = false;
+  }
+}
+
+async function initBuildings() {
+  bdInitMap();
+  const box = $("#bd-scenes");
+  const keyword = ($("#bd-q") && $("#bd-q").value || "").trim().toLowerCase();
+  try { await loadScenes(); } catch {}
+  let list = visibleScenes().slice().sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+  if (keyword) {
+    list = list.filter((s) => `${s.date || ""} ${s.source || ""} ${sceneLabel(s)}`
+      .toLowerCase().includes(keyword));
+  }
+  if (!list.length) {
+    box.innerHTML = `<span class="hint">暂无匹配场景；请先在「检索下载」页下载，或上传影像 ZIP</span>`;
+  } else {
+    box.innerHTML = list.map((s) => `
+      <label class="scene-pick"><input type="radio" class="bd-pick" name="bd-scene"
+        value="${escH(s.scene_id)}"${s.scene_id === bdSceneId ? " checked" : ""}>
+        <span title="${escH(sceneLabel(s))}">${escH(s.date || "?")} · ${escH(s.source || "")}</span>
+      </label>`).join("");
+    $$("#bd-scenes .bd-pick").forEach((el) => el.addEventListener("change", async () => {
+      bdSceneId = el.value;
+      // 先清空：切景后旧成果必须立刻消失，否则会被误认为当前景的成果
+      bdRenderResult(null);
+      if (bdMap && bdLayer) bdLayer.clearLayers();
+      await bdCheckScene();
+      await bdLoadResult();
+    }));
+    if (!bdSceneId) {
+      const first = $("#bd-scenes .bd-pick");
+      if (first) { first.checked = true; bdSceneId = first.value; }
+    }
+  }
+  await bdCheckScene();
+  // 已有成果：直接回显，省得重跑一遍。
+  // 新场景没有成果时由 bdLoadResult 显式清空 —— 否则上一个场景的「3 个多边形」
+  // 会留在面板上，用户会把它当成当前场景的结果（下载按钮还会指向旧成果）。
+  if (bdSceneId) await bdLoadResult();
+}
+
+/* 读取当前场景的既有成果并渲染；没有成果就清空面板。
+   抽成独立函数是因为「切换场景」与「首次进入页面」两处都需要同一语义。 */
+async function bdLoadResult() {
+  if (!bdSceneId) { bdRenderResult(null); return; }
+  let shown = false;
+  try {
+    const r = await apiFetch("/api/buildings/result/" + encodeURIComponent(bdSceneId));
+    if (r.ok) {
+      const d = await r.json();
+      if (d.result) { bdRenderResult(d.result); shown = true; }
+    }
+  } catch {}
+  if (!shown) bdRenderResult(null);
+}
+
+$("#btn-bd-draw")?.addEventListener("click", bdDraw);
+$("#btn-bd-clear")?.addEventListener("click", bdClearBbox);
+$("#btn-bd-run")?.addEventListener("click", bdRun);
+$("#bd-q")?.addEventListener("input", () => { initBuildings(); });
+$("#btn-bd-fit")?.addEventListener("click", () => {
+  if (!bdMap) return;
+  if (bdRect) { try { bdMap.fitBounds(bdRect.getBounds(), { padding: [20, 20] }); } catch {} }
+});
+$("#btn-bd-download")?.addEventListener("click", () => {
+  if (!bdSceneId) return;
+  window.location = "/api/buildings/download/" + encodeURIComponent(bdSceneId);
+});
+
+/* ---------- 高分影像导入（GF-2 PMS / 无人机正射，单文件多波段 GeoTIFF） ----------
+   为什么要单独一条通道：既有「检索下载」页的上传要求一波段一文件、且靠文件名
+   推断波段，而多波段 GeoTIFF 的文件名里没有波段标记，走那条路必然注册失败。
+   流程刻意分两步：先探测波段 → 用户确认顺序 → 再导入。因为顺序猜错会让红蓝
+   互换、NDVI 完全失真，而影像动辄上 GB，传错了重传代价太高。 */
+let bdUpToken = null, bdUpProbe = null, bdUpBusy = false;
+
+function bdUpStatus(msg, kind) {
+  const el = $("#bd-up-status");
+  if (!el) return;
+  el.classList.remove("err", "ok");
+  if (kind) el.classList.add(kind);
+  el.textContent = msg || "";
+}
+
+function bdUpReset() {
+  bdUpToken = null;
+  bdUpProbe = null;
+  const box = $("#bd-up-confirm");
+  if (box) box.hidden = true;
+  const info = $("#bd-up-info");
+  if (info) info.textContent = "未上传。系统会拆分波段并注册为可处理场景；波段顺序需你确认后再导入。";
+}
+
+function bdUpRenderProbe(d) {
+  bdUpProbe = d.probe;
+  const sel = $("#bd-up-order");
+  const orders = d.probe.orders || {};
+  sel.innerHTML = Object.entries(orders).map(([k, label]) =>
+    `<option value="${escH(k)}"${k === d.probe.suggest_order ? " selected" : ""}>${escH(label)}</option>`
+  ).join("");
+  const rows = (d.probe.bands || []).map((b) => {
+    const flag = b.unique_2 ? " · 疑似 alpha" : "";
+    return `第 ${b.index} 波段：${b.min} ~ ${b.max}（均值 ${b.mean}）${flag}`;
+  });
+  const gsd = d.probe.gsd_m;
+  const quality = gsd == null ? "无法读取分辨率"
+    : gsd <= 1 ? `${gsd.toFixed(2)} m（可做单体建筑）`
+    : gsd <= 4 ? `${gsd.toFixed(2)} m（仅较大建筑可靠）`
+    : `${gsd.toFixed(2)} m（不足，只能出场地范围）`;
+  $("#bd-up-bands").innerHTML = `${escH(d.filename)} · ${d.probe.count} 波段 · `
+    + `${d.probe.width}×${d.probe.height} · ${escH(d.probe.dtype)}<br>`
+    + `地面分辨率 ${escH(quality)}<br>`
+    + rows.map(escH).join("<br>");
+  $("#bd-up-confirm").hidden = false;
+  bdUpStatus("请确认波段顺序后点「确认导入」（共 " + d.probe.count + " 波段）");
+}
+
+async function bdUpUpload(file) {
+  if (!file || bdUpBusy) return;
+  bdUpBusy = true;
+  bdUpReset();
+  bdUpStatus("上传中…（大影像按体积可能需要数分钟）");
+  try {
+    const fd = new FormData();
+    fd.append("file", file);
+    const r = await apiFetch("/api/buildings/probe-tif", { method: "POST", body: fd });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.detail || ("上传失败 HTTP " + r.status));
+    bdUpToken = data.token;
+    bdUpRenderProbe(data);
+    $("#bd-up-info").textContent = "已上传到临时目录。确认顺序后才会正式拆波段并注册场景。";
+  } catch (e) {
+    bdUpStatus("上传失败：" + e.message, "err");
+  } finally {
+    bdUpBusy = false;
+  }
+}
+
+async function bdUpImport() {
+  if (!bdUpToken || bdUpBusy) { bdUpStatus("请先上传影像", "err"); return; }
+  bdUpBusy = true;
+  const btn = $("#btn-bd-up-import");
+  btn.disabled = true;
+  bdUpStatus("拆波段并注册场景…");
+  try {
+    const r = await apiFetch("/api/buildings/import-tif", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        token: bdUpToken,
+        band_order: $("#bd-up-order").value,
+        name: ($("#bd-up-info").dataset.name || "").trim() || undefined,
+      }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.detail || ("导入失败 HTTP " + r.status));
+    const warns = (d.warnings || []).join("；");
+    let msg = `导入成功：场景 «${d.scene_id}»（${d.order_label}）`;
+    if (warns) msg += "。注意：" + warns;
+    bdUpStatus(msg, warns ? undefined : "ok");
+    $("#bd-up-info").innerHTML = (d.preview_url
+      ? `<a href="${escH(d.preview_url)}" target="_blank" rel="noopener">查看真彩色预览（核对颜色）</a> · `
+      : "") + `波段：${escH(Object.values(d.bands).join(", "))}`;
+    $("#bd-up-confirm").hidden = true;
+    // 地图定位到新影像范围：否则底图仍停在别处，用户不知道影像落在哪，没法框选
+    const bw = d.probe && d.probe.bounds_wgs84;
+    if (bw && bdMap) {
+      try {
+        bdMap.fitBounds([[bw[1], bw[0]], [bw[3], bw[2]]], { padding: [24, 24] });
+      } catch {}
+    }
+    // 新场景直接选中并做分辨率预检，省去用户再去列表里找
+    bdSceneId = d.scene_id;
+    bdBbox = bdBbox || null;
+    await initBuildings();
+  } catch (e) {
+    bdUpStatus("导入失败：" + e.message, "err");
+  } finally {
+    btn.disabled = false;
+    bdUpBusy = false;
+  }
+}
+
+$("#bd-up-file")?.addEventListener("change", (e) => {
+  const f = e.target.files && e.target.files[0];
+  if (f) {
+    const info = $("#bd-up-info");
+    if (info) info.dataset.name = f.name.replace(/\.tiff?$/i, "");
+    bdUpUpload(f);
+  }
+  e.target.value = "";   // 允许重复选同一文件（改顺序重导时要用）
+});
+$("#btn-bd-up-import")?.addEventListener("click", bdUpImport);

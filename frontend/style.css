@@ -1512,3 +1512,12 @@ label.chk:has(> .doc-btn) { display: flex; align-items: center; flex-wrap: wrap;
   border: 1px solid var(--border);
   border-radius: 8px;
 }
+
+/* ---------- 建筑提取：地图需要确定高度 ---------- */
+/* .layout2 是 align-items:start，不会把地图拉到与侧栏等高；
+   而 Leaflet 需要容器有非零高度，否则渲染成空白（同 #lt-map 的处理） */
+#tab-buildings .map-wrap { height: clamp(420px, 62vh, 760px); }
+#bd-map { width: 100%; height: 100%; background: #0a0f1c; }
+@media (max-width: 900px) {
+  #tab-buildings .map-wrap { height: 52vh; }
+}

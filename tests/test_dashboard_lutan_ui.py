@@ -15,10 +15,10 @@ def test_nav_has_five_groups():
     assert HTML.count('class="rail-sep"') == 5
 
 
-def test_nav_has_11_tabs_and_panels():
+def test_nav_has_12_tabs_and_panels():
     tabs = set(re.findall(r'data-tab="([a-z]+)"', HTML))
     expected = {"dashboard", "download", "lutan", "process", "series", "insar",
-                "mining", "eco", "schedule", "history", "settings"}
+                "buildings", "mining", "eco", "schedule", "history", "settings"}
     assert tabs == expected, f"tab 不匹配: {tabs ^ expected}"
     for t in expected:
         assert f'id="tab-{t}"' in HTML, f"缺少 panel #{t}"

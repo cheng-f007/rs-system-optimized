@@ -52,6 +52,10 @@
       <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M10 17v-6M10 11 4.5 6M10 13l5-5"/><path d="M4.5 6c0-2 1.5-3.5 3.5-3.5M15 8c0-2-1.5-3.5-3.5-3.5M10 17c-2 0-3.5-1.2-3.5-3h7c0 1.8-1.5 3-3.5 3z"/></svg>
       <span>生态监测</span>
     </button>
+    <button class="tab" role="tab" aria-selected="false" data-tab="buildings" title="建筑提取">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 17V6.5L10 3l6 3.5V17"/><path d="M2.5 17h15"/><path d="M7.5 17v-4h5v4"/><path d="M8 8.5h1.2M11 8.5h1.2"/></svg>
+      <span>建筑提取</span>
+    </button>
 
     <div class="rail-sep" data-sep="系统管理">系统管理</div>
     <button class="tab" role="tab" aria-selected="false" data-tab="schedule" title="自动任务">
@@ -656,6 +660,77 @@
   </section>
 
   <!-- ============ 生态监测（二期：六大生态系统分类） ============ -->
+  <section id="tab-buildings" class="panel" role="tabpanel">
+    <div class="layout2">
+      <aside class="sidebar">
+        <div class="sec">
+          <h3>影像来源</h3>
+          <label class="file-label" id="bd-up-label">📁 上传高分影像（GF-2 / 无人机正射，多波段 GeoTIFF）
+            <input type="file" id="bd-up-file" accept=".tif,.tiff">
+          </label>
+          <div id="bd-up-info" class="hint tight">未上传。系统会拆分波段并注册为可处理场景；波段顺序需你确认后再导入。</div>
+          <div id="bd-up-confirm" hidden>
+            <label>波段顺序
+              <select id="bd-up-order"></select>
+            </label>
+            <div id="bd-up-bands" class="hint tight"></div>
+            <div class="clip-actions">
+              <button id="btn-bd-up-import" class="btn small primary" type="button">确认导入</button>
+            </div>
+            <p class="hint tight">顺序选错会让红蓝互换、NDVI 失真；导入后可用真彩色预览核对颜色。</p>
+          </div>
+          <div id="bd-up-status" class="status" aria-live="polite"></div>
+        </div>
+        <div class="sec">
+          <h3>场景与范围</h3>
+          <label class="chk"><input type="checkbox" id="bd-use-aoi" checked> 使用检索页 AOI 矩形</label>
+          <div id="bd-bbox-text" class="hint tight">未选择范围；请在地图上拖框，或勾选上一项沿用检索页 AOI</div>
+          <div class="clip-actions">
+            <button id="btn-bd-draw" class="btn small ghost" type="button">▭ 在地图上框选</button>
+            <button id="btn-bd-clear" class="btn small ghost" type="button" disabled>清除范围</button>
+          </div>
+          <input id="bd-q" class="filter-input" placeholder="搜索场景（日期 / 来源）…">
+          <div id="bd-scenes" class="scene-list multi"></div>
+          <p class="hint tight">一次只处理一景（成果是同名 SHP，多景并行会互相覆盖）。</p>
+        </div>
+        <div class="sec">
+          <h3>识别参数</h3>
+          <label>最小建筑面积（m²）
+            <input type="number" id="bd-area-min" value="20" min="1" step="1">
+          </label>
+          <label>最大建筑面积（m²）
+            <input type="number" id="bd-area-max" value="20000" min="100" step="100">
+          </label>
+          <label>NDVI 上限（高于此值判为植被）
+            <input type="number" id="bd-ndvi-max" value="0.30" min="0" max="1" step="0.05">
+          </label>
+          <label>亮度下限（排除水面/阴影）
+            <input type="number" id="bd-bright-min" value="0.04" min="0" max="1" step="0.01">
+          </label>
+          <label>直角吸附阈值（矩形度 ≥ 此值吸附为直角）
+            <input type="number" id="bd-rect" value="0.82" min="0" max="1" step="0.02">
+          </label>
+          <label>单次最多切块（每块约 20~60s）
+            <input type="number" id="bd-max-tiles" value="16" min="1" max="400" step="1">
+          </label>
+          <label class="chk"><input type="checkbox" id="bd-coarse"> 允许低分辨率近似（&gt;4m 仅出场地范围）</label>
+          <p class="hint tight" id="bd-gsd-hint">—</p>
+          <button id="btn-bd-run" class="btn primary">🏢 提取建筑物</button>
+          <div id="bd-status" class="status" aria-live="polite"></div>
+        </div>
+        <div class="sec">
+          <h3>成果</h3>
+          <div id="bd-result" class="hint tight">还没有提取结果</div>
+          <button id="btn-bd-download" class="btn small ghost" type="button" disabled>⬇ 下载 SHP 包</button>
+          <p class="hint tight">SHP 保留源影像坐标系，含 .prj/.cpg；面积字段按椭球计算（m²）。</p>
+        </div>
+      </aside>
+      <div class="map-wrap"><div id="bd-map"></div>
+        <button id="btn-bd-fit" class="map-clear-btn" title="缩放到框选范围">缩放到范围</button>
+      </div>
+    </div>
+  </section>
+
   <section id="tab-eco" class="panel" role="tabpanel">
     <div class="eco-subtabs" role="tablist">
       <button class="eco-subtab active" data-eco-sub="legacy" role="tab">二期·生态分类（本底）</button>
