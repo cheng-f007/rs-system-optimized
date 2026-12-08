@@ -760,9 +760,13 @@ def atcorr(arrs: dict, source: str, geom: dict, atmo: dict, aero: dict,
     返回 ({波段: 地表反射率}, 汇总记录)
     """
     luts, toa_dark = {}, {}
-    for key in arrs:
+    for i, key in enumerate(arrs):
+        # 进度回调要绑定当前波段序号：默认参数在**定义时**求值，
+        # 直接引用循环外不存在的名字会立刻 NameError（曾经写成 i=i 但
+        # 循环变量是 key，传了 progress 就崩）。
         luts[key] = _lut_for(source, key, geom, atmo, aero, elev,
-                             (lambda f, i=i: progress((i + f) / len(arrs), "6S 查表…"))
+                             (lambda f, _i=i: progress(
+                                 (_i + f) / len(arrs), "6S 查表…"))
                              if progress else None)
         toa_dark[key] = float(np.nanpercentile(arrs[key], max(pct, 2.0)))
     if aod is None:

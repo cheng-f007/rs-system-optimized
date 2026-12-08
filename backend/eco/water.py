@@ -5,7 +5,6 @@
 """
 import numpy as np
 
-from .rules import ECO_CLASSES
 from .stats import pixel_km2
 
 

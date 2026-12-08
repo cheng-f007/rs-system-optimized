@@ -12,7 +12,6 @@ datacube-ows color_ramp）的正确做法：固定物理域 [-1,1] + 分段配�
 """
 import json
 import os
-import re
 import sys
 import tempfile
 

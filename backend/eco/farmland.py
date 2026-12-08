@@ -5,7 +5,6 @@ strict 模式拒绝出数。碎片化指标为相对量，30m 下会合并小田
 """
 import numpy as np
 
-from .rules import ECO_CLASSES
 from .stats import pixel_km2
 from .codes import _doy
 

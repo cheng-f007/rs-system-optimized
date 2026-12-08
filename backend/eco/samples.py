@@ -105,7 +105,7 @@ def samples_from_tree(scene_id: str, bbox=None, gopts=None, adjust=None,
     命中的像元，再分层抽样。返回样本索引字典 + source 说明。
     """
     from . import classify as dt
-    from .rules import clean_rules, default_rules
+    from .rules import clean_rules
     feats, prof = dt.features(scene_id, bbox, gopts, None, adjust, clip)
     cfg = clean_rules(None, None)
     compiled = dt.compile_rules(cfg["rules"], set(feats.keys()))

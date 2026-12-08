@@ -118,7 +118,6 @@ def _safe_get(url, headers, *, validate=None, **kwargs):
     from urllib.parse import urljoin
     cur_h = dict(headers or {})
     cur = validate(url) if validate else url
-    origin = url
     for _ in range(6):
         r = requests.get(cur, headers=cur_h, allow_redirects=False, **kwargs)
         if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("Location"):

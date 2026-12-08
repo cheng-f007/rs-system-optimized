@@ -12,9 +12,6 @@
 """
 import json
 import os
-import shutil
-import tempfile
-import time
 from datetime import datetime
 
 import numpy as np
@@ -33,7 +30,7 @@ from .features_ml import build_feature_arrays, stack_matrix, FEATURE_ORDER
 from . import accuracy as acc
 from . import samples as smp
 from .samples import CLASS_NAMES, CLASSES
-from .rules import ECO_CLASSES, ECO_COLORS
+from .rules import ECO_CLASSES
 
 MODELS_DIR = os.path.join(DATA_DIR, "models", "eco_ml")
 ACTIVE_FILE = os.path.join(MODELS_DIR, "active.json")
@@ -174,9 +171,6 @@ def train(scene_ids: list[str], *, source: str = "tree", label_path: str | None 
         elif source == "local":
             if not label_path:
                 raise MLError("本地标签模式需提供 label_path")
-            from ..indices.pipeline import get_scene
-            from ..config import get_scene as _gs
-            sc = _gs(sid) or {}
             feats0, prof0, _ = build_feature_arrays(sid)
             shape = target_size or (prof0["height"], prof0["width"])
             s = smp.samples_from_local(label_path, shape, prof0["transform"],
@@ -333,7 +327,6 @@ def predict(scene_id: str, version: str | None = None, bbox=None,
     if fnames != model_order:
         raise MLError("特征顺序与模型不一致")
     H, W = prof["height"], prof["width"]
-    rows = np.arange(H * W)
     update(0.2, "模型推理（分块）…")
     booster = lgb.Booster(model_file=model_path)
     codes = np.zeros((H, W), np.uint8)

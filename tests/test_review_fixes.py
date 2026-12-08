@@ -8,9 +8,7 @@
 """
 import os
 import sys
-import json
 import tempfile
-from types import SimpleNamespace
 
 import numpy as np
 

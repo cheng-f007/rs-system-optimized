@@ -13,7 +13,7 @@ import re
 import threading
 import time
 from collections import OrderedDict
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from urllib.parse import urlparse
 
 import requests
@@ -484,7 +484,7 @@ class M2MClient:
         zip_path = os.path.join(root, f"{_safe_dir_name(name, entity_id)}.zip")
         if not os.path.exists(zip_path):
             # USGS 预签名 S3 URL 支持 Range，可断点续传
-            from .http_utils import parallel_download, stream_download
+            from .http_utils import stream_download
             from .checksum import detect_algo
             stream_download(url, {}, zip_path, update, p0 + 0.05, p1, entity_id,
                             expected_checksum=checksum or None,

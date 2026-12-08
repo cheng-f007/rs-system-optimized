@@ -10,7 +10,6 @@ import os
 import re
 import threading
 import time
-import zipfile
 from datetime import datetime, timedelta
 
 import requests

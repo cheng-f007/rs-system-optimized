@@ -19,7 +19,6 @@
 
 from __future__ import annotations
 
-import math
 
 from shapely.geometry import GeometryCollection, MultiLineString, MultiPoint, MultiPolygon, Point, shape
 from shapely.ops import transform as shp_transform, unary_union

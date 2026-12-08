@@ -190,7 +190,7 @@ def fit_band(ref: np.ndarray, tgt: np.ndarray, method: str = "pif",
     res = v - pred
     # R² 在伪不变特征（保留像元）上统计：反映拟合本身的质量；
     # r2_all 用全部样本，变化像元会把整体 R² 拉低，正是「有真实变化」的体现
-    uu, vv, rr = u[keep], v[keep], res[keep]
+    vv, rr = v[keep], res[keep]
     ss_res = float((rr ** 2).sum())
     ss_tot = float(((vv - vv.mean()) ** 2).sum())
     r2 = 1.0 - ss_res / ss_tot if ss_tot > 1e-12 else 0.0

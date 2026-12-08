@@ -6,9 +6,9 @@ from affine import Affine
 from backend.eco import (
     landscape_metrics, transition_matrix, boundary_change, water_pattern,
     water_dynamics, urban_transition, urban_form, green_coverage,
-    degradation_payload, assess_degradation, DEG_LABELS,
+    degradation_payload, DEG_LABELS,
     fragmentation_metrics, farmland_dynamics, fragmentation_series,
-    check_consistency, EcoAlignmentError, BOUNDARY,
+    check_consistency,
 )
 
 

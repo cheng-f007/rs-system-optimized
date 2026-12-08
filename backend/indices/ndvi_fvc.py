@@ -2,7 +2,7 @@
 import numpy as np
 
 from .common import emit
-from .utils import ndvi_arr, normalized_diff
+from .utils import ndvi_arr
 
 
 def run_ndvi(ctx, save: bool = True) -> dict:

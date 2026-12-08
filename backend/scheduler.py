@@ -9,16 +9,14 @@
 import json
 import logging
 import os
-import re
 import threading
 import time
-import traceback
 import uuid
 from datetime import datetime, timedelta
 
 from . import history as hist
 from . import coverage as coverage_mod
-from .config import DATA_DIR, get_default_format, get_results_root, get_scene, load_scenes
+from .config import DATA_DIR, get_default_format, get_results_root, load_scenes
 from .downloader import jobs, landsat, lutan as lutan_mod, sentinel
 from .indices.pipeline import run_indices
 from .insar import pipeline as insar_pipe

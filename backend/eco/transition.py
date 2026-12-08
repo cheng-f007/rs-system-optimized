@@ -7,7 +7,7 @@ import numpy as np
 
 from .rules import ECO_CLASSES
 from .stats import pixel_km2
-from .codes import check_consistency, EcoAlignmentError, load_codes_stack, _doy
+from .codes import EcoAlignmentError
 
 
 def _struct(connectivity: int):

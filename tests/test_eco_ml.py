@@ -6,8 +6,7 @@ import numpy as np
 import pytest
 
 from backend.eco import (
-    ml_accuracy as acc, ml_samples as smp, ml_features as feat,
-    LGB_AVAILABLE, ml_status, ml_list_models,
+    ml_accuracy as acc, ml_samples as smp, LGB_AVAILABLE, ml_status,
 )
 
 

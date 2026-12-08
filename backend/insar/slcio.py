@@ -208,7 +208,7 @@ def _stream_block_avg(src, out_shape: tuple, is_complex: bool) -> np.ndarray:
     h, w = out_shape
     H, W = src.height, src.width
     hs, ws = max(1, H // h), max(1, W // w)
-    h2, w2 = h * hs, w * ws
+    w2 = w * ws
     out = np.empty((h, w), np.complex64)
     # 每次读入约 2e6 个复元素（≈16 MB），再切成若干输出行块
     src_rows_per_read = max(hs, 2_000_000 // max(w2, 1))

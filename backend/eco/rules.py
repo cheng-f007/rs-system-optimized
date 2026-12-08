@@ -85,7 +85,6 @@ def default_rules() -> dict:
 
 def clean_rules(raw: dict | None, overrides: dict | None = None) -> dict:
     """按 RULE_PARAMS 校验并合并阈值（非法值回落默认），返回规则列表副本。"""
-    import copy
     rules = default_rules()
     val = {}
     for k, spec in RULE_PARAMS.items():

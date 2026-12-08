@@ -1,6 +1,4 @@
 """生态系统面积统计、格局基线指标与植被长势动态"""
-import os
-from datetime import datetime
 
 import numpy as np
 

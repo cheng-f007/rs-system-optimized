@@ -124,8 +124,6 @@ def read_gf_xml(root: str) -> dict:
                 tree = ET.parse(os.path.join(dirpath, fn))
             except Exception:
                 continue
-            text = " ".join(e.text.strip() for e in tree.iter()
-                            if e.text and e.text.strip())
             hit = False
             for e in tree.iter():
                 tag = re.sub(r"\{.*\}", "", e.tag).lower()

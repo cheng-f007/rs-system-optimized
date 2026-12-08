@@ -19,7 +19,6 @@
   - 需要生产级毫米精度请对接 SNAPHU 精解缠 + MintPy/StaMPS 全链路。
 """
 import json
-import math
 import os
 import time
 
@@ -27,7 +26,7 @@ import numpy as np
 
 from ..config import get_results_root
 from . import pipeline
-from .pipeline import (_diverge_rgb, _gray_rgb, _hsv_phase_rgb, _mask_invalid,
+from .pipeline import (_diverge_rgb, _gray_rgb, _mask_invalid,
                        _save_arr)
 
 NODATA = float("nan")
@@ -139,7 +138,6 @@ def closure_residuals(pairs: list, phases: list, n: int) -> np.ndarray:
     理想无解缠误差时三边相位和应为 0；残差大说明某边解缠有误。
     返回每条边的"参与闭环残差 RMS"，未参与闭环的边返回 0。
     """
-    idx = {(p["a"], p["b"]): k for k, p in enumerate(pairs)}
     # 建立任意两节点的单边查找（含反向）
     lookup = {}
 
@@ -378,7 +376,6 @@ def run_sbas(scene_ids: list, opts: dict | None = None, update=None) -> dict:
     # 一次平面去趋势（近似去除轨道/地形长波残差，参考 DInSAR 的做法）
     update(0.84, "一次平面去趋势（轨道/地形长波残差近似）…")
     from . import unwrap as unwrap_mod
-    from .pipeline import _gray_rgb as _g
     good_px = np.isfinite(disp_mm[0]) & (np.nanmean(weights_used, axis=0) >= coh_min)
     detrended = disp_mm.copy()
     for i in range(n):

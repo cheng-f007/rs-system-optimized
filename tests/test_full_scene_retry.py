@@ -98,7 +98,6 @@ def test_emit_clips_output_to_boundary_in_full_scene(monkeypatch):
         return {"scene_id": "S", "index": name, "stats": {}}
 
     monkeypatch.setattr(common, "save_result", fake_save_result)
-    from backend.indices import registry
     # 用一个已注册指数名
     out = common.emit(ctx, "NDVI", arr, save=True)
     a = captured["arr"]

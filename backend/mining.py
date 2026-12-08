@@ -143,7 +143,6 @@ def bare_grade(scene_id: str, bbox, clip, breaks=None) -> dict:
         classes.append({"label": lab, "pixels": n,
                         "area_km2": round(n * px, 4),
                         "pct": round(n / max(len(vals), 1) * 100, 1)})
-    sev = sum(c["pixels"] for c in classes[2:])   # 中度+重度
     csv_path = _write_csv(
         os.path.join(_mining_dir(),
                      f"bare_{scene_id[:24]}_{datetime.now():%Y%m%d_%H%M%S}.csv"),

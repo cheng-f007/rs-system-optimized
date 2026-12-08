@@ -37,7 +37,7 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 
-from .utils import REFL_MAX, REFL_MIN, reflectance_invalid, scale_st
+from .utils import reflectance_invalid, scale_st
 
 REFLECTIVE = ("blue", "green", "red", "nir", "swir1", "swir2")
 

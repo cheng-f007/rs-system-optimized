@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.app import app
-from backend.downloader.http_utils import _safe_get, UnsafeRedirect
+from backend.downloader.http_utils import _safe_get
 
 client = TestClient(app)
 

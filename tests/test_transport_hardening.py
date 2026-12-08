@@ -12,7 +12,6 @@
 """
 import os
 import sys
-import hashlib
 
 import pytest
 
@@ -22,7 +21,6 @@ if ROOT not in sys.path:
 
 from backend.downloader import http_utils as hu  # noqa: E402
 from backend.downloader.checksum import verify_file, ChecksumMismatch  # noqa: E402
-from backend.tasks import TaskCancelled  # noqa: E402
 
 
 # ---------- 1. 跨主机认证头剥离 ----------

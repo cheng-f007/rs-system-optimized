@@ -265,7 +265,6 @@ def test_download_does_not_skip_on_partial_residue(monkeypatch, tmp_path):
     隔离场景存储路径：download 成功后会 register_scene 写 scenes.json，
     必须重定向到 tmp_path，避免测试合成场景污染真实业务数据。
     """
-    import shutil as sh
     from backend import config as cfg
     from backend.downloader.landsat import M2MClient
     monkeypatch.setattr(cfg, "SCENES_PATH", str(tmp_path / "scenes.json"))

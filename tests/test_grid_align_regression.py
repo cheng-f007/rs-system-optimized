@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from rasterio.transform import Affine
 
-from backend.indices.utils import align_to_grid, _repeat_align, _bilinear_align
+from backend.indices.utils import align_to_grid, _bilinear_align
 
 ROT = Affine(10, 2, 500000, 1, -10, 4200000)   # b,d 非 0：旋转网格
 FLAT = Affine(10, 0, 500000, 0, -10, 4200000)  # 无旋转

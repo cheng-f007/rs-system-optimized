@@ -26,7 +26,6 @@ def _hsv_phase_rgb(phase: np.ndarray) -> np.ndarray:
     rgb = np.ones((h, w, 3), np.uint8) * 128
     i = np.floor(hue).astype(int) % 6
     f = hue - np.floor(hue)
-    p = 0.0
     q = 1 - f
     t = f
     # HSV(s=1, v=1) 六段折线

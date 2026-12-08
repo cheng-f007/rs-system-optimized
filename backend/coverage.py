@@ -9,7 +9,7 @@ from __future__ import annotations
 
 try:
     from shapely.geometry import shape as _shape, box as _box
-    from shapely.ops import unary_union as _uunion
+    from shapely.ops import unary_union as _uunion  # noqa: F401  仅探测可用性
     _HAS_SHAPELY = True
 except ImportError:                     # pragma: no cover - shapely 缺失时降级
     _HAS_SHAPELY = False

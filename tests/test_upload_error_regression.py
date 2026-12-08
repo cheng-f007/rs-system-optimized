@@ -9,7 +9,6 @@
 5. 生态子面板期次命名含「二期」（原误标「一期·本底反演」）。
 """
 import os
-import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

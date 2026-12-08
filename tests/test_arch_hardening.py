@@ -1,6 +1,5 @@
 """架构加固期回归：任务持久化 / 下载校验 / 凭据加密与环境变量覆盖"""
 import json
-import os
 import time
 
 import pytest
@@ -56,6 +55,9 @@ def test_retry_uses_registered_factory_after_restart(tmp_path, monkeypatch):
 
 
 def test_credentials_encrypted_and_env_override(tmp_path, monkeypatch):
+    # 缺 cryptography 时 config 会合法地退回明文存储（_fernet 返回 None），
+    # 此时断言加密必然失败——跳过而不是把"可选依赖未装"误报成回归。
+    pytest.importorskip("cryptography", reason="凭据加密依赖 cryptography 未安装")
     monkeypatch.setattr(config, "CRED_PATH", str(tmp_path / "credentials.json"))
     monkeypatch.setattr(config, "CRED_KEY_PATH", str(tmp_path / ".cred_key"))
     for k in config.CRED_ENV.values():
@@ -74,6 +76,7 @@ def test_credentials_encrypted_and_env_override(tmp_path, monkeypatch):
 
 
 def test_legacy_plaintext_credentials_migrate(tmp_path, monkeypatch):
+    pytest.importorskip("cryptography", reason="凭据加密依赖 cryptography 未安装")
     monkeypatch.setattr(config, "CRED_PATH", str(tmp_path / "credentials.json"))
     monkeypatch.setattr(config, "CRED_KEY_PATH", str(tmp_path / ".cred_key"))
     for k in config.CRED_ENV.values():

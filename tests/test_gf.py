@@ -66,7 +66,7 @@ def test_gf_detect_level():
 
 def test_gf_ndvi_savi_end_to_end():
     from backend.indices.pipeline import compute_array
-    from backend.config import get_scene, save_scenes
+    from backend.config import get_scene
     sc = get_scene("GF2_SYNTH")
     if not sc:
         pytest.skip("合成 GF 场景未注册")
