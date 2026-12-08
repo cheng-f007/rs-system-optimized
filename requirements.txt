@@ -1,13 +1,16 @@
-fastapi>=0.110
-uvicorn[standard]>=0.29
-rasterio>=1.3.10
-numpy>=1.26
-scipy>=1.13
-requests>=2.31
-shapely>=2.0
-python-multipart>=0.0.9
-pytest>=8
-httpx>=0.27            # FastAPI TestClient 依赖；缺它多个测试在收集阶段失败
+# 运行时依赖：下限兼容老环境，上限防止跨大版本自动升级导致不可复现。
+# 只写 >= 时，换机 pip install 可能装到不兼容的未来大版本（numpy 2.x 的
+# ABI 变更曾让 rasterio/scipy 编译扩展全部失效），排查成本远高于维护上界。
+fastapi>=0.110,<1
+uvicorn[standard]>=0.29,<1
+rasterio>=1.3.10,<2
+numpy>=1.26,<3
+scipy>=1.13,<2
+requests>=2.31,<3
+shapely>=2.0,<3
+python-multipart>=0.0.9,<1
+pytest>=8,<10
+httpx>=0.27,<1            # FastAPI TestClient 依赖；缺它多个测试在收集阶段失败
 lightgbm>=4.0,<5
-joblib>=1.3
-cryptography>=42
+cryptography>=42,<52      # 凭据加密（Fernet）；缺失时退回明文存储，见 config._fernet
+# joblib 已移除：全仓库无任何引用，属历史遗留依赖

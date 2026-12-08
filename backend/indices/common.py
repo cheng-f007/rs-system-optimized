@@ -26,8 +26,11 @@ def emit(ctx, name: str, arr: np.ndarray, extra: dict | None = None,
         arr[~ctx.inside] = np.nan
 
     if not save:
+        # extra 一并回传：时序/多期场景需要复用基准景的归一化区间与赋权信息，
+        # 丢弃 extra 会让「固定区间」模式无法自动取得基准值。
         return {"scene_id": ctx.scene["scene_id"], "index": name,
-                "stats": stats(arr, ctx.total_px), "arr": arr.astype(np.float32)}
+                "stats": stats(arr, ctx.total_px), "arr": arr.astype(np.float32),
+                "extra": extra or {}}
 
     cls_arr = cls_stats = colors = None
     discrete_preview = False

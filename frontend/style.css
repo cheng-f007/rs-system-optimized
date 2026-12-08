@@ -1498,3 +1498,17 @@ label.chk:has(> .doc-btn) { display: flex; align-items: center; flex-wrap: wrap;
 .doc-row { display: flex; gap: 12px; margin: 8px 0; }
 .doc-row b { min-width: 42px; flex-shrink: 0; color: var(--muted); font-weight: 600; }
 .doc-row span { flex: 1; }
+
+/* SBAS 逐像元形变时序（点速度图任意位置后显示） */
+.sbas-series { margin-top: 10px; }
+.sbas-series .err { color: var(--danger, #f87171); }
+.sbas-chart {
+  width: 100%;
+  max-width: 640px;
+  height: auto;
+  margin: 6px 0;
+  color: var(--text);
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}

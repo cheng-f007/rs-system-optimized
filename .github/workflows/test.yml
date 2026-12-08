@@ -1,0 +1,58 @@
+name: tests
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  lint:
+    # 只跑 F/E9（真问题：未定义名、未使用导入、重复字典键、语法错误）。
+    # 存量风格问题（导入顺序/现代化改写）不在门内，见 pyproject 注释。
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install ruff
+      - run: ruff check backend tests
+
+  pytest:
+    # 用 windows 而不是 ubuntu：项目面向本机 Windows 部署，
+    # 路径分隔符、编码（GBK 兼容代码）、run.bat 相关假设都以 Windows 为准。
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: 安装依赖
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: 依赖可用性自检
+        # 缺 cryptography 会静默退回明文存凭据，这里显式确认装上
+        run: |
+          python -c "import numpy, rasterio, scipy, shapely, fastapi, uvicorn"
+          python -c "import cryptography; print('cryptography', cryptography.__version__)"
+
+      - name: 运行测试
+        run: python -m pytest -q --junitxml=pytest-report.xml
+
+      - name: 上传测试报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pytest-report-py${{ matrix.python-version }}
+          path: pytest-report.xml
+          if-no-files-found: ignore

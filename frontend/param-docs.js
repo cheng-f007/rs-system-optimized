@@ -446,6 +446,54 @@ const PARAM_DOCS = {
     effect: "分位越低湿边越靠下，TVDI 整体偏高。",
     tip: "保持默认 5。"
   },
+  "idx.TVDI.edge_mode": {
+    name: "干湿边模式（TVDI）",
+    meaning: "干边/湿边是每景各自拟合，还是沿用基准景已拟合的边线。",
+    range: "per_scene（逐景拟合）/ fixed（锁定基准景边线）",
+    default: "per_scene",
+    effect: "逐景拟合时边线随该景 NDVI/LST 分布漂移，同一地块跨期 TVDI 差值里混入拟合漂移；fixed 让差值只反映地表变化。",
+    tip: "只出一期图用 per_scene；做多年对比必须用 fixed。"
+  },
+  "idx.TVDI.edge_fixed": {
+    name: "固定干湿边（TVDI）",
+    meaning: "fixed 模式下直接使用的边线系数与 NDVI 有效范围。",
+    range: '{"dry":[截距,斜率],"wet":[截距,斜率],"ndvi":[lo,hi]}',
+    default: "（空，逐景拟合）",
+    effect: "给定时跳过拟合，TVDI 只随 LST/NDVI 变化，跨期可比。",
+    tip: "从基准景 stats.json 的 dry_edge_coeff / wet_edge_coeff / ndvi_range 复制；留空即逐景拟合。"
+  },
+  "idx.RSEI.weight_method": {
+    name: "分量赋权法（RSEI）",
+    meaning: "绿度/湿度/干度/热度四个分量如何合成一个指数。",
+    range: "pca / entropy / critic / equal",
+    default: "pca",
+    effect: "pca 取方差最大方向（徐涵秋 2013 原法）；entropy 按像元间离散度定权；critic 兼顾离散度与指标冲突性；equal 各分量等权。",
+    tip: "不同赋权法的 RSEI 数值不具可比性，换方法等于换指标，须整批重算。"
+  },
+  "idx.RSEI.norm_mode": {
+    name: "归一化模式（RSEI）",
+    meaning: "分量与得分的 0–1 拉伸方式：按每景自己的极值，还是锁定基准景区间。",
+    range: "per_scene（逐景拉伸）/ fixed（锁定基准区间）",
+    default: "per_scene",
+    effect: "逐景拉伸会把每景都拉满 0–1，退化年与健康年均值都趋近 0.5，年际差异被系统性抹平；fixed 下同值同义。",
+    tip: "单景出图用 per_scene；多年对比必须 fixed，否则趋势不可信。"
+  },
+  "idx.RSEI.norm_comp_range": {
+    name: "固定分量区间（RSEI）",
+    meaning: "fixed 模式下各分量使用的 [lo, hi] 归一化区间。",
+    range: "[[lo,hi],…]，顺序为 绿度/湿度/干度/热度（无热红外时 3 组）",
+    default: "（空）",
+    effect: "决定分量如何映射到 0–1，进而决定得分分布。",
+    tip: "从基准景 stats.json 的 component_norm_range 复制，顺序不可打乱。"
+  },
+  "idx.RSEI.norm_score_range": {
+    name: "固定得分区间（RSEI）",
+    meaning: "fixed 模式下最终得分映射到 0–1 所用的区间。",
+    range: "[lo, hi]",
+    default: "（空，得分仍按本景拉伸）",
+    effect: "给定后得分超出区间会被截断而不是拉伸，保证跨期同值同义。",
+    tip: "从基准景 stats.json 的 score_norm_range 复制；只锁分量不锁得分时跨期仍有偏差。"
+  },
   "idx.RSEI.standardize": {
     name: "PCA 标准化（RSEI）",
     meaning: " PCA 分析使用的标准化矩阵。corr=相关系数矩阵；cov=协方差矩阵。",

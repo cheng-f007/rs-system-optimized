@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rs-system-optimized"
+version = "1.0.0"
+description = "矿区遥感监测系统：Landsat/Sentinel 指数处理、InSAR 形变、生态评价"
+requires-python = ">=3.10"
+# 依赖唯一来源是 requirements.txt，此处不重复声明，避免两处漂移
+
+[tool.setuptools.packages.find]
+include = ["backend*"]
+
+# ---------------- 测试 ----------------
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# 不设 addopts：默认会打印 "N passed" 汇总行，额外加 -q 反而把这行吞掉
+# 不把 DeprecationWarning 升级为错误：第三方（shapely/rasterio）的弃用提示
+# 会随版本变化，升级即失败，反而掩盖真正的回归
+filterwarnings = ["default"]
+
+# ---------------- 静态检查 ----------------
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+exclude = ["data", "logs", "frontend", ".git"]
+
+[tool.ruff.lint]
+# 只选「真问题」：F=未定义名/未使用导入/重复键等 pyflakes 类，E9=语法级错误。
+# I（导入顺序）、UP（现代化改写）、B（bugbear）会报数百条存量风格问题，
+# 贸然纳入会让 CI 一亮红就失去信号价值，待专项清理后再逐步开启。
+select = ["F", "E9"]
+
+[tool.ruff.lint.per-file-ignores]
+# 测试里常解包出多个值只用一部分，属正常写法
+"tests/*" = ["F841"]

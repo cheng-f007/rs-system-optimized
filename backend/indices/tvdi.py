@@ -85,45 +85,71 @@ def run_tvdi(ctx, save: bool = True) -> dict:
         raise RuntimeError(f"有效像元仅 {int(valid.sum())} 个，无法拟合 TVDI 干湿边")
     nv, lv = ndvi[valid], lst[valid]
 
-    min_px = max(30, int(nv.size / 800))
-    centers, dry, wet, (lo, hi) = _bin_percentiles(nv, lv, n_bins, min_px,
-                                                   dry_pct, wet_pct)
-    if len(centers) < 5:
-        raise RuntimeError(
-            f"可用于拟合的 NDVI 分组仅 {len(centers)} 个（需 ≥5），"
-            "请减少分组数或扩大处理范围")
-
-    a_d, b_d, r2_d = _fit_edge(centers, dry, robust)
+    # ---- 干湿边模式：per_scene（逐景拟合）或 fixed（锁定基准景边线）----
+    # 逐景拟合时，干湿边随各景 NDVI/LST 分布漂移，同一地块跨期 TVDI 差值
+    # 混入拟合漂移。fixed 模式直接沿用基准景的干/湿边与 NDVI 有效范围。
+    edge_mode = str(p.get("edge_mode", "per_scene") or "per_scene").lower()
+    edge_fixed = p.get("edge_fixed") or None
+    r2_d = r2_w = 0.0
+    wet_fallback = False
     retry_note = None
-    if b_d >= 0:
-        # 干边斜率应为负（LST 随 NDVI 升高、蒸散增强而下降）。斜率为正多为
-        # 分箱过细 / 边缘箱样本偏斜，先自适应合并箱体重试，仍失败才报错。
-        for nb in (max(5, n_bins // 2), max(5, n_bins // 3), 8, 6):
-            if nb >= n_bins or nb < 5:
-                continue
-            c2, d2, w2, rng2 = _bin_percentiles(
-                nv, lv, nb, min_px, dry_pct, wet_pct)
-            if len(c2) < 5:
-                continue
-            A2, B2, R2 = _fit_edge(c2, d2, robust)
-            if B2 < 0:
-                centers, dry, wet, (lo, hi) = c2, d2, w2, rng2
-                a_d, b_d, r2_d = A2, B2, R2
-                n_bins = nb
-                retry_note = (
-                    f"干边初拟合斜率为正，自适应将 NDVI 分组数调整为 {nb} 后恢复")
-                break
-        else:
-            raise RuntimeError("干边斜率为正，特征空间异常（可能受云污染或地表覆盖单一），"
-                               "可尝试更严格的云掩膜或扩大处理范围")
-    try:
-        a_w, b_w, r2_w = _fit_edge(centers, wet, robust)
-        if b_w > 0.5:
-            raise RuntimeError("湿边斜率异常")
-        wet_fallback = False
-    except RuntimeError:
-        a_w, b_w, r2_w = float(np.percentile(lv, 2)), 0.0, 0.0
-        wet_fallback = True
+
+    if edge_mode == "fixed":
+        if not isinstance(edge_fixed, dict):
+            raise RuntimeError(
+                "固定干湿边模式需要 edge_fixed = "
+                "{dry:[截距,斜率], wet:[截距,斜率], ndvi:[lo,hi]}；"
+                "可从基准景 stats.json 的 dry_edge_coeff/wet_edge_coeff/"
+                "ndvi_range 复制")
+        try:
+            a_d, b_d = (float(v) for v in edge_fixed["dry"])
+            a_w, b_w = (float(v) for v in edge_fixed["wet"])
+            lo, hi = (float(v) for v in edge_fixed["ndvi"])
+        except (KeyError, TypeError, ValueError) as e:
+            raise RuntimeError(f"edge_fixed 格式不正确：{e}")
+        if not (hi > lo):
+            raise RuntimeError("edge_fixed.ndvi 上界必须大于下界")
+        if (a_d + b_d * hi) <= (a_w + b_w * hi):
+            raise RuntimeError("固定干湿边在 NDVI 上界处干边不高于湿边，边线自相矛盾")
+    else:
+        min_px = max(30, int(nv.size / 800))
+        centers, dry, wet, (lo, hi) = _bin_percentiles(nv, lv, n_bins, min_px,
+                                                       dry_pct, wet_pct)
+        if len(centers) < 5:
+            raise RuntimeError(
+                f"可用于拟合的 NDVI 分组仅 {len(centers)} 个（需 ≥5），"
+                "请减少分组数或扩大处理范围")
+
+        a_d, b_d, r2_d = _fit_edge(centers, dry, robust)
+        if b_d >= 0:
+            # 干边斜率应为负（LST 随 NDVI 升高、蒸散增强而下降）。斜率为正多为
+            # 分箱过细 / 边缘箱样本偏斜，先自适应合并箱体重试，仍失败才报错。
+            for nb in (max(5, n_bins // 2), max(5, n_bins // 3), 8, 6):
+                if nb >= n_bins or nb < 5:
+                    continue
+                c2, d2, w2, rng2 = _bin_percentiles(
+                    nv, lv, nb, min_px, dry_pct, wet_pct)
+                if len(c2) < 5:
+                    continue
+                A2, B2, R2 = _fit_edge(c2, d2, robust)
+                if B2 < 0:
+                    centers, dry, wet, (lo, hi) = c2, d2, w2, rng2
+                    a_d, b_d, r2_d = A2, B2, R2
+                    n_bins = nb
+                    retry_note = (
+                        f"干边初拟合斜率为正，自适应将 NDVI 分组数调整为 {nb} 后恢复")
+                    break
+            else:
+                raise RuntimeError("干边斜率为正，特征空间异常（可能受云污染或地表覆盖单一），"
+                                   "可尝试更严格的云掩膜或扩大处理范围")
+        try:
+            a_w, b_w, r2_w = _fit_edge(centers, wet, robust)
+            if b_w > 0.5:
+                raise RuntimeError("湿边斜率异常")
+            wet_fallback = False
+        except RuntimeError:
+            a_w, b_w, r2_w = float(np.percentile(lv, 2)), 0.0, 0.0
+            wet_fallback = True
 
     # 边线评价时把 NDVI 限制在观测范围内，避免外推
     nd = np.clip(ndvi, lo, hi)
@@ -136,14 +162,18 @@ def run_tvdi(ctx, save: bool = True) -> dict:
     tvdi = np.clip(tvdi, 0, 1.2).astype(np.float32)
 
     extra = {
+        "edge_mode": edge_mode,
         "dry_edge": f"LSTmax = {a_d:.2f} + {b_d:.2f} × NDVI  (R²={r2_d:.2f})",
         "wet_edge": f"LSTmin = {a_w:.2f} + {b_w:.2f} × NDVI  (R²={r2_w:.2f})",
+        # 数值化系数：供后续景作为固定干湿边直接复用（跨期可比）
+        "dry_edge_coeff": [round(a_d, 4), round(b_d, 4)],
+        "wet_edge_coeff": [round(a_w, 4), round(b_w, 4)],
         "fit_r2": round(r2_d, 3), "n_bins": n_bins,
         "edge_pct": [wet_pct, dry_pct],
         "ndvi_range": [round(lo, 3), round(hi, 3)],
         "note": "值越大越干旱（0 湿润 ~ 1 重旱）",
     }
-    if r2_d < 0.5:
+    if edge_mode == "per_scene" and r2_d < 0.5:
         warn = (f"干边拟合优度偏低（R²={r2_d:.2f} < 0.5）：特征空间散点离散，"
                 "TVDI 绝对值仅供参考，建议结合分级目视判读或加大处理范围")
         extra["warning"] = warn

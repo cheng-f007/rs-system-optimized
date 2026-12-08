@@ -8,7 +8,6 @@ import shutil
 import tempfile
 import time
 import uuid
-import zipfile
 from contextlib import asynccontextmanager
 from datetime import date as _date
 from logging.handlers import RotatingFileHandler
@@ -38,7 +37,7 @@ from .indices.pipeline import (compute_array, diff_pair, preprocess_image_path,
                               preprocess_preview, preprocess_report,
                               results_dir, run_indices)
 from .indices.utils import (DIVERGE_RAMP, colorize, downsample_rgb, pixel_area_km2,
-                            result_url, save_png, save_result)
+                            result_url, results_base, save_png, save_result)
 from . import history as hist
 from . import coverage as coverage_mod
 from . import spatial_match as spatial_match_mod
@@ -284,8 +283,6 @@ def _parse_day(s: str, label: str):
 
 
 # ---------------- 快视图代理 ----------------
-from fastapi import Response
-
 @app.get("/api/browse/sentinel/{product_id}")
 def api_browse_sentinel(product_id: str):
     """代理 CDSE 官方快视图（带 Token 鉴权，前端无需凭据）"""
@@ -520,7 +517,7 @@ async def api_aoi_upload(file: UploadFile = File(...)):
             "area_km2": parsed["area_km2"],
             "vertices": parsed["vertices"],
             "parts": parsed["parts"]}
-    rec = save_aoi(meta, parsed["geojson"])     # 仅内存缓存，不落盘
+    save_aoi(meta, parsed["geojson"])           # 仅内存缓存，不落盘
     try:
         preview = aoi_geom.preview_geojson(parsed["geojson"])
     except Exception:
@@ -1030,6 +1027,59 @@ def api_insar_sbas_report(run_id: str):
         return {"report": _json.load(f)}
 
 
+@app.get("/api/insar/sbas/series/{run_id}")
+def api_insar_sbas_series(run_id: str, row: int | None = None,
+                          col: int | None = None,
+                          u: float | None = None, v: float | None = None):
+    """逐像元形变时序：点速度图任意位置，取各期累积位移（mm）。
+
+    坐标两种给法（前端用归一化坐标，避免预览 PNG 与栅格尺寸不一致）：
+    - row / col：栅格像元行列
+    - u / v：0–1 归一化位置，由栅格宽高换算成行列
+    数据源是 SBAS 已落盘的多波段 displacement_timeseries.tif，只读 1×1 窗口。
+    """
+    _safe_comp(run_id, "SBAS 结果标识")
+    base = os.path.join(get_results_root(), run_id)
+    tif = os.path.join(base, "displacement_timeseries.tif")
+    if not os.path.exists(tif):
+        raise HTTPException(404, "该 SBAS 任务没有多期位移文件，请确认任务已完成")
+    dates = []
+    rep = os.path.join(base, "report.json")
+    if os.path.exists(rep):
+        try:
+            with open(rep, "r", encoding="utf-8") as f:
+                dates = _json.load(f).get("dates") or []
+        except (OSError, ValueError):
+            dates = []
+    with rasterio.open(tif) as src:
+        height, width = src.height, src.width
+        if u is not None and v is not None:
+            if not (0.0 <= u <= 1.0 and 0.0 <= v <= 1.0):
+                raise HTTPException(400, "u/v 必须是 0–1 之间的归一化坐标")
+            row = min(int(v * height), height - 1)
+            col = min(int(u * width), width - 1)
+        if row is None or col is None:
+            raise HTTPException(400, "需提供 row/col 或 u/v 坐标")
+        if not (0 <= row < height and 0 <= col < width):
+            raise HTTPException(
+                400, f"像元坐标超出范围：row∈[0,{height - 1}]，col∈[0,{width - 1}]")
+        block = src.read(window=((row, row + 1), (col, col + 1)))[:, 0, 0].astype("float64")
+        nd = src.nodata
+    vals = []
+    for val in block:
+        if not np.isfinite(val) or (nd is not None and float(val) == float(nd)):
+            vals.append(None)                      # JSON 不接受 NaN，统一给 null
+        else:
+            vals.append(round(float(val), 3))
+    if len(dates) != len(vals):
+        dates = [f"第{i + 1}期" for i in range(len(vals))]
+    ok = [x for x in vals if x is not None]
+    return {"row": row, "col": col, "width": width, "height": height,
+            "unit": "mm", "dates": dates, "disp_mm": vals,
+            "n_periods": len(vals), "valid_periods": len(ok),
+            "range_mm": [min(ok), max(ok)] if ok else None}
+
+
 @app.get("/api/insar/sbas/image/{run_id}/{name}")
 def api_insar_sbas_image(run_id: str, name: str):
     _safe_comp(run_id, "SBAS 结果标识")
@@ -1438,12 +1488,62 @@ def api_summary_file(name: str):
 
 
 # ---------------- 时序分析与差值 ----------------
+def _baseline_fixed_params(index: str, scene_id: str) -> tuple[dict, str]:
+    """从基准景已保存的结果里取出可复用的归一化区间 / 干湿边。
+
+    返回 (params, note)。取不到时 params 为空、note 说明原因——不抛出，
+    让时序分析继续用逐景模式跑完，但要把原因回报给用户。
+    """
+    import json as _json
+    idx = str(index or "").upper()
+    scene = get_scene(scene_id)
+    if not scene:
+        return {}, f"基准景 {scene_id} 不存在，已按逐景模式计算"
+    path = os.path.join(results_base(scene), idx, "stats.json")
+    if not os.path.isfile(path):
+        return {}, (f"基准景 {scene_id} 尚无 {idx} 结果，请先处理该景再作基准；"
+                    "本次按逐景模式计算")
+    try:
+        with open(path, encoding="utf-8") as f:
+            meta = _json.load(f)
+    except (OSError, ValueError) as e:
+        return {}, f"基准景结果读取失败（{e}），本次按逐景模式计算"
+
+    if idx == "RSEI":
+        comp = meta.get("component_norm_range") or {}
+        score = meta.get("score_norm_range") or meta.get("pc1_norm_range")
+        order = [k for k in ("greenness", "wetness", "dryness", "heat") if k in comp]
+        if not order or not score:
+            return {}, "基准景结果缺少归一化区间，本次按逐景模式计算"
+        return ({"norm_mode": "fixed",
+                 "norm_comp_range": [comp[k] for k in order],
+                 "norm_score_range": list(score)},
+                f"已沿用基准景 {scene_id} 的固定区间（{len(order)} 个分量）")
+
+    if idx == "TVDI":
+        dry, wet, ndvi_r = (meta.get("dry_edge_coeff"), meta.get("wet_edge_coeff"),
+                            meta.get("ndvi_range"))
+        if not (dry and wet and ndvi_r):
+            return {}, "基准景结果缺少干湿边系数，本次按逐景拟合"
+        return ({"edge_mode": "fixed",
+                 "edge_fixed": {"dry": list(dry), "wet": list(wet),
+                                "ndvi": list(ndvi_r)}},
+                f"已沿用基准景 {scene_id} 的固定干湿边")
+
+    return {}, ""
+
+
 class SeriesIn(BaseModel):
     scene_ids: list[str]
     index: str
     bbox: list[float] | None = None
     norm: str = "none"        # none | pif | hist（以最早一景为参考做相对辐射归一化）
     clip: dict | None = None  # 可选：{"aoi_id": "..."}，按边界多边形精确裁剪
+    # 指数参数，应用到序列内每一景。做 RSEI/TVDI 跨期对比时在此传
+    # norm_mode=fixed 与基准景区间（或 edge_mode=fixed），否则各景独立拉伸/拟合，
+    # 曲线台阶里混入的是归一化漂移而非地表变化。
+    params: dict | None = None
+    baseline_scene_id: str | None = None   # 给定则自动从该景结果取基准区间/边线
 
 
 @app.post("/api/timeseries")
@@ -1459,6 +1559,12 @@ def api_timeseries(q: SeriesIn):
     if len(q.scene_ids) > 24:
         raise HTTPException(400, "一次最多分析 24 景")
     norm = (q.norm or "none").lower()
+    # 指数参数：整个序列复用同一套（固定区间/固定干湿边），否则每景独立定标
+    series_params = dict(q.params or {})
+    baseline_note = ""
+    if q.baseline_scene_id:
+        derived, baseline_note = _baseline_fixed_params(q.index, q.baseline_scene_id)
+        series_params.update(derived)
     bbox = tuple(q.bbox) if q.bbox else None
     clip_ctx = _resolve_clip(q.clip)
     cb = _clip_bbox(clip_ctx)
@@ -1513,7 +1619,8 @@ def api_timeseries(q: SeriesIn):
                                 if k in ("gain_range", "bias_range", "applied",
                                          "strong", "note")}
         try:
-            arr, prof = compute_array(sid, q.index, bbox_eff, None, None, adjust,
+            arr, prof = compute_array(sid, q.index, bbox_eff,
+                                      series_params or None, None, adjust,
                                       clip=clip_ctx)
         except Exception as e:
             item["error"] = str(e)
@@ -1538,6 +1645,9 @@ def api_timeseries(q: SeriesIn):
         if quality:
             item["quality"] = quality
         out.append(item)
+    if baseline_note and out:
+        # 只挂在首项，避免整条序列重复同一句说明
+        out[0]["baseline_note"] = baseline_note
     return out
 
 

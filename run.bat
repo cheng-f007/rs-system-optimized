@@ -22,7 +22,9 @@ if not defined PY (
 echo Using Python: %PY%
 
 rem ---- 2. 检查依赖，缺失则自动安装 ----
-"%PY%" -c "import uvicorn, fastapi, rasterio, numpy, shapely, requests" >nul 2>nul
+rem     注意必须含 cryptography：缺它时凭据会退回明文存储且不报错，
+rem     属于静默降级，靠"能用就没事"是发现不了的。
+"%PY%" -c "import uvicorn, fastapi, rasterio, numpy, shapely, requests, cryptography" >nul 2>nul
 if errorlevel 1 (
     echo.
     echo [INFO] 首次运行：正在安装依赖，约 2-5 分钟，请保持联网...

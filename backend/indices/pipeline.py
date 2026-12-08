@@ -22,6 +22,7 @@ from .lst import run_lst
 from .ndvi_fvc import run_evi, run_fvc, run_ndvi, run_savi
 from .rsei import run_rsei
 from .tvdi import run_tvdi
+from .urban import run_ibi, run_ndbi, run_utfvi
 from .utils import (align_to_grid, build_cloud_mask, dilate, downsample_rgb,
                     read_band_grid, read_profile, results_base, s2_boa_offset,
                     save_png, stats)
@@ -29,9 +30,10 @@ from .water_soil import run_bsi, run_ndwi
 
 RUNNERS = {"NDVI": run_ndvi, "FVC": run_fvc, "SAVI": run_savi, "EVI": run_evi,
            "NDWI": run_ndwi, "BSI": run_bsi, "LST": run_lst,
-           "TVDI": run_tvdi, "RSEI": run_rsei}
+           "TVDI": run_tvdi, "RSEI": run_rsei,
+           "NDBI": run_ndbi, "IBI": run_ibi, "UTFVI": run_utfvi}
 
-THERMAL_REQUIRED = {"LST", "TVDI"}
+THERMAL_REQUIRED = {"LST", "TVDI", "UTFVI"}
 
 
 def _max_px(gopts: dict) -> int:
@@ -826,8 +828,21 @@ def preprocess_preview(scene_id: str, bbox=None, gopts: dict | None = None,
             return None
 
     blue_a, green_a = _band(v_after, "blue"), _band(v_after, "green")
+    blue_b, green_b = _band(v_before, "blue"), _band(v_before, "green")
     diag = {"neg_pct_max": round(float(neg_max), 2),
-            "vegetation_blue": blue_a, "vegetation_green": green_a}
+            "vegetation_blue": blue_a, "vegetation_green": green_a,
+            "vegetation_blue_before": blue_b, "vegetation_green_before": green_b}
+    # 植被光谱形态是「欠校正」的判据：健康植被应低蓝高绿，校正后蓝/绿比应下降。
+    # 只给 after 无法判断方向，故同时给出前后比值及其相对变化。
+    if None not in (blue_a, green_a, blue_b, green_b):
+        try:
+            r_after = float(blue_a) / max(float(green_a), 1e-9)
+            r_before = float(blue_b) / max(float(green_b), 1e-9)
+            diag["vegetation_blue_green_ratio"] = {
+                "before": round(r_before, 4), "after": round(r_after, 4),
+                "change_pct": round((r_after - r_before) / max(r_before, 1e-9) * 100, 1)}
+        except (TypeError, ValueError, ZeroDivisionError):
+            pass
     if blue_a is not None and green_a is not None:
         diag["blue_over_green"] = bool(blue_a > green_a)
 
@@ -909,7 +924,6 @@ def preprocess_preview(scene_id: str, bbox=None, gopts: dict | None = None,
         "mode_label": summary.get("mode_label"),
         "pp_auto": summary.get("auto"),
         "selection_source": summary.get("selection_source"),
-        "recommend": summary.get("recommend"),
         "level_basis": summary.get("level_basis"),
         "selection_note": (
             "自动匹配：" + str((summary.get("recommend") or {}).get("reason") or "")

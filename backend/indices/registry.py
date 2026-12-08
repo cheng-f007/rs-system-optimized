@@ -2,6 +2,7 @@
 
 前端的「算法参数面板」与后端的参数校验都以本表为唯一来源。
 """
+import json
 
 # ---------------- 色带唯一数据源 ----------------
 # 连续色带（预览着色）与分级配色（分级图）统一在此定义，消除历史上
@@ -96,6 +97,10 @@ CLASS_SCHEMES = {
     "TVDI": {"breaks": [0.2, 0.4, 0.6, 0.8], "color": "dry",
              "labels": ["湿润 <0.2", "正常 0.2-0.4", "轻旱 0.4-0.6",
                         "中旱 0.6-0.8", "重旱 >0.8"]},
+    # UTFVI 分级阈值取 Guha et al. 2020 的通用 5 段（0/0.005/0.01/0.015/0.02）
+    "UTFVI": {"breaks": [0.0, 0.005, 0.010, 0.015, 0.020], "color": "temp",
+              "labels": ["优 <0", "良 0-0.005", "中 0.005-0.01",
+                         "较差 0.01-0.015", "差 0.015-0.02", "极差 >0.02"]},
     "RSEI": {"breaks": [0.2, 0.4, 0.6, 0.8], "color": "eco",
              "labels": ["差 <0.2", "较差 0.2-0.4", "中 0.4-0.6",
                         "良 0.6-0.8", "优 >0.8"]},
@@ -284,6 +289,17 @@ SPECS = {
                         "min": 85, "max": 99, "step": 1},
             "wet_pct": {"type": "number", "default": 5, "label": "湿边分位（%）",
                         "min": 1, "max": 15, "step": 1},
+            "edge_mode": {"type": "select", "default": "per_scene",
+                          "label": "干湿边模式",
+                          "options": {"per_scene": "逐景拟合（默认，单景出图）",
+                                      "fixed": "锁定基准景边线（跨期可比）"},
+                          "hint": "逐景拟合时干湿边随各景 NDVI/LST 分布漂移，"
+                                  "同一地块跨期差值混入拟合漂移；做多年对比请选固定边线。"},
+            "edge_fixed": {"type": "json", "default": None,
+                           "label": "固定干湿边",
+                           "placeholder": '{"dry":[截距,斜率],"wet":[截距,斜率],"ndvi":[lo,hi]}',
+                           "hint": "从基准景 stats.json 的 dry_edge_coeff / "
+                                   "wet_edge_coeff / ndvi_range 三项复制填入。"},
         },
     },
     "RSEI": {
@@ -293,6 +309,30 @@ SPECS = {
         "needs": ["blue", "green", "red", "nir", "swir1", "swir2"], "thermal": True,
         "ramp": "eco", "range": [0, 1], "classes": "RSEI",
         "params": {
+            "weight_method": {"type": "select", "default": "pca",
+                              "label": "分量赋权法",
+                              "options": {"pca": "PCA 第一主成分（徐涵秋 2013，推荐）",
+                                          "entropy": "熵权法（按像元间离散度定权）",
+                                          "critic": "CRITIC（离散度 × 指标冲突性）",
+                                          "equal": "等权（各分量 1/4）"},
+                              "hint": "PCA 取方差最大方向；其余三法先按「干/热取反」"
+                                      "效益化再加权求和。不同赋权法的 RSEI 不具可比性。"},
+            "norm_mode": {"type": "select", "default": "per_scene",
+                          "label": "归一化模式",
+                          "options": {"per_scene": "逐景拉伸（默认，单景出图）",
+                                      "fixed": "锁定基准区间（跨期可比）"},
+                          "hint": "逐景拉伸会把每景都拉满 0–1，退化年与健康年均值都趋近 0.5，"
+                                  "年际差异被抹平。多年对比请选固定区间并填入下方两项。"},
+            "norm_comp_range": {"type": "json", "default": None,
+                                "label": "固定分量区间",
+                                "placeholder": '[[lo,hi],[lo,hi],[lo,hi],[lo,hi]]',
+                                "hint": "顺序为 绿度/湿度/干度/热度（无热红外时 3 组），"
+                                        "取自基准景 stats.json 的 component_norm_range。"},
+            "norm_score_range": {"type": "json", "default": None,
+                                 "label": "固定得分区间",
+                                 "placeholder": "[lo,hi]",
+                                 "hint": "取自基准景 stats.json 的 score_norm_range；"
+                                         "缺省时得分仍按本景拉伸，只锁分量。"},
             "standardize": {"type": "select", "default": "corr",
                             "label": "PCA 标准化",
                             "options": {"corr": "相关系数矩阵（推荐）",
@@ -307,9 +347,32 @@ SPECS = {
                               "label": "无热红外时按 3 分量计算（哨兵-2 可用）"},
         },
     },
+    "NDBI": {
+        "label": "NDBI 归一化建筑指数", "group": "城市与热环境",
+        "formula": "(SWIR1 - NIR) / (SWIR1 + NIR)",
+        "desc": "突出不透水面与建成区，矿区可用来跟踪硬化面积（道路、厂房、排土场平台）。",
+        "needs": ["nir", "swir1"], "thermal": False,
+        "ramp": "diverge", "range": [-1, 1],
+    },
+    "IBI": {
+        "label": "IBI 建筑用地指数", "group": "城市与热环境",
+        "formula": "[2·SWIR1/(SWIR1+NIR)] / [NIR/(NIR+RED) + GREEN/(GREEN+SWIR1)]",
+        "desc": "Xu 2008 比值式，比 NDBI 更抗裸土干扰；值越大建筑用地越集中（截断于 2.0）。",
+        "needs": ["green", "red", "nir", "swir1"], "thermal": False,
+        "ramp": "dry", "range": [0, 2],
+    },
+    "UTFVI": {
+        "label": "UTFVI 城市热岛强度", "group": "城市与热环境",
+        "formula": "(LST - LST_mean) / LST",
+        "desc": "按本景均温归一的归一化热岛强度，用于复垦区热环境改善评价。"
+                "因按本景均温定标，跨景数值不可直接比较。",
+        "needs": ["st"], "thermal": True,
+        "ramp": "temp", "range": [-0.1, 0.2], "classes": "UTFVI",
+    },
 }
 
-ORDER = ["NDVI", "FVC", "SAVI", "EVI", "NDWI", "BSI", "LST", "TVDI", "RSEI"]
+ORDER = ["NDVI", "FVC", "SAVI", "EVI", "NDWI", "BSI",
+         "LST", "TVDI", "RSEI", "NDBI", "IBI", "UTFVI"]
 
 
 def default_params(index: str) -> dict:
@@ -338,6 +401,17 @@ def clean_params(index: str, params: dict | None) -> dict:
                     "1", "true", "yes", "on")
             elif kind == "select":
                 out[k] = v if v in spec[k]["options"] else spec[k]["default"]
+            elif kind == "json":
+                # 结构化参数（固定区间、固定干湿边等）：接受已解析对象或 JSON 字符串。
+                # 深层形状由各指数自行校验并给出可操作报错，这里只保证是 list/dict，
+                # 避免把半截字符串塞进计算导致难以定位的 TypeError。
+                val = v
+                if isinstance(v, str):
+                    if not v.strip():
+                        continue
+                    val = json.loads(v)
+                if isinstance(val, (list, dict)):
+                    out[k] = val
         except (TypeError, ValueError):
             continue
     return out

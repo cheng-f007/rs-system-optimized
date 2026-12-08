@@ -1671,6 +1671,12 @@ function paramCtrl(idx, key, spec) {
     return `<label><span>${escH(spec.label)}</span>${btn}<input type="number" ${attrs} value="${escH(v)}"
       min="${escH(spec.min)}" max="${escH(spec.max)}" step="${escH(spec.step || 1)}"></label>`;
   }
+  if (spec.type === "json") {
+    // 结构化参数（固定区间/固定干湿边）：按 JSON 文本录入，留空则用默认逐景模式
+    const cur = v == null ? "" : (typeof v === "string" ? v : JSON.stringify(v));
+    return `<label><span>${escH(spec.label)}</span>${btn}<textarea ${attrs} rows="2"
+      spellcheck="false" placeholder="${escH(spec.placeholder || "")}">${escH(cur)}</textarea></label>`;
+  }
   return `<label class="chk"><input type="checkbox" ${attrs} ${v ? "checked" : ""}> ${escH(spec.label)}${btn}</label>`;
 }
 
@@ -4110,11 +4116,15 @@ function renderSbasReport(rep) {
   if (!box || !rep) return;
   const rid = encodeURIComponent(rep.run_id || "");
   const imgs = (rep.outputs?.previews || []).filter((f) => typeof f === "string" && f.endsWith(".png"))
-    .map((f) => `
+    .map((f) => {
+      // 速率图可点选像元查时序；其余预览图保持只读
+      const pick = f === "velocity_preview.png" ? ' data-sbas-pick="1" title="点击任意位置查看该像元形变时序"' : "";
+      return `
       <figure class="r-fig">
-        <img src="${escH(`/api/insar/sbas/image/${rid}/${encodeURIComponent(f)}`)}" alt="${escH(f)}" loading="lazy">
+        <img src="${escH(`/api/insar/sbas/image/${rid}/${encodeURIComponent(f)}`)}" alt="${escH(f)}" loading="lazy"${pick}>
         <figcaption>${escH(SBAS_IMG_CN[f.replace(".png", "")] || f)}</figcaption>
-      </figure>`).join("");
+      </figure>`;
+    }).join("");
   const netSrc = rep.outputs?.network_plot
     ? `<figure class="r-fig"><img src="${escH(`/api/insar/sbas/image/${rid}/${encodeURIComponent(rep.outputs.network_plot)}`)}" alt="基线网络" loading="lazy"><figcaption>基线网络（红=闭环剔坏对）</figcaption></figure>` : "";
   const v = rep.velocity || {};
@@ -4136,11 +4146,76 @@ function renderSbasReport(rep) {
         时间相干性 ${fmt(v.temporal_coherence_mean, 3)}（有效像元 ${escH(v.valid_px || 0)}）
       </div>
       <div class="insar-imgs">${netSrc}${imgs}</div>
+      <div id="sbas-series" class="sbas-series">
+        <div class="hint tight">点击上方「平均 LOS 速率」图中的任意位置，查看该像元的逐期形变曲线。</div>
+      </div>
       <details class="pg"><summary>方法说明与适用范围</summary><div class="pg-body">
         ${((rep.notes || []).map((n) => `<p class="hint">${escH(n)}</p>`).join(""))}
       </div></details>
       <div class="hint tight">生成时间 ${escH(rep.generated || "-")}</div>
     </div>`;
+  const pick = box.querySelector("[data-sbas-pick]");
+  if (pick) pick.addEventListener("click", (ev) => onSbasPick(ev, rid));
+}
+
+/* 点速度图取像元时序：用归一化坐标，避免预览 PNG 与栅格尺寸不一致导致错位 */
+async function onSbasPick(ev, rid) {
+  const img = ev.currentTarget;
+  const rect = img.getBoundingClientRect();
+  const u = (ev.clientX - rect.left) / rect.width;
+  const v = (ev.clientY - rect.top) / rect.height;
+  if (!(u >= 0 && u <= 1 && v >= 0 && v <= 1)) return;
+  const box = $("#sbas-series");
+  if (!box) return;
+  box.textContent = "读取该像元时序…";
+  try {
+    const r = await apiFetch(
+      `/api/insar/sbas/series/${rid}?u=${u.toFixed(5)}&v=${v.toFixed(5)}`);
+    const d = await readJson(r);
+    if (!r.ok) throw new Error(d.detail || r.statusText);
+    drawSbasSeries(d, box);
+  } catch (e) {
+    box.innerHTML = `<div class="hint tight err">时序读取失败：${escH(e.message || e)}</div>`;
+  }
+}
+
+function drawSbasSeries(d, box) {
+  const vals = d.disp_mm || [];
+  const pts = vals.map((y, i) => [i, y]).filter(([, y]) => y !== null);
+  if (pts.length < 2) {
+    box.innerHTML = `<div class="hint tight">该像元有效期数仅 ${pts.length} 期，`
+      + `无法成曲线（可能位于水域、失相干区或边界外）。</div>`;
+    return;
+  }
+  const W = 640, H = 170, padL = 46, padR = 12, padT = 14, padB = 26;
+  const ys = pts.map(([, y]) => y);
+  let lo = Math.min(...ys, 0), hi = Math.max(...ys, 0);
+  if (hi - lo < 1e-6) { hi += 1; lo -= 1; }
+  const sx = (i) => padL + (W - padL - padR) * (i / Math.max(vals.length - 1, 1));
+  const sy = (y) => padT + (H - padT - padB) * (1 - (y - lo) / (hi - lo));
+  const line = pts.map(([i, y]) => `${sx(i).toFixed(1)},${sy(y).toFixed(1)}`).join(" ");
+  const dots = pts.map(([i, y]) =>
+    `<circle cx="${sx(i).toFixed(1)}" cy="${sy(y).toFixed(1)}" r="2.6" fill="#38bdf8"/>`).join("");
+  const zero = `<line x1="${padL}" y1="${sy(0).toFixed(1)}" x2="${W - padR}" y2="${sy(0).toFixed(1)}"
+     stroke="currentColor" stroke-opacity="0.25" stroke-dasharray="3 3"/>`;
+  box.innerHTML = `
+    <div class="hint tight">
+      像元 row=${escH(d.row)} col=${escH(d.col)}（栅格 ${escH(d.width)}×${escH(d.height)}）·
+      有效 ${escH(d.valid_periods)}/${escH(d.n_periods)} 期 ·
+      范围 ${escH((d.range_mm || []).map((x) => x.toFixed(1)).join(" ~ "))} mm
+    </div>
+    <svg class="sbas-chart" viewBox="0 0 ${W} ${H}" role="img"
+         aria-label="该像元逐期累积形变曲线">
+      ${zero}
+      <polyline points="${line}" fill="none" stroke="#22d3ee" stroke-width="1.8"/>
+      ${dots}
+      <text x="${padL - 6}" y="${padT + 4}" text-anchor="end" font-size="10" fill="currentColor">${hi.toFixed(1)}</text>
+      <text x="${padL - 6}" y="${H - padB}" text-anchor="end" font-size="10" fill="currentColor">${lo.toFixed(1)}</text>
+      <text x="${padL}" y="${H - 8}" font-size="10" fill="currentColor">${escH(d.dates[0] || "")}</text>
+      <text x="${W - padR}" y="${H - 8}" font-size="10" fill="currentColor" text-anchor="end">${escH(d.dates[d.dates.length - 1] || "")}</text>
+      <text x="${padL - 6}" y="${sy(0).toFixed(1)}" text-anchor="end" font-size="9" fill="currentColor" opacity="0.6">0</text>
+    </svg>
+    <div class="hint tight">纵轴为相对参考日期的累积 LOS 位移（mm），负值表示远离卫星（沉降）。</div>`;
 }
 
 const SBAS_IMG_CN = {
