@@ -1,0 +1,26 @@
+# 运行时数据（含凭据、下载影像、处理结果，禁止入库）
+data/
+credentials.json
+.local_token
+.cred_key
+.env
+
+# Python 缓存与虚拟环境
+__pycache__/
+*.py[cod]
+*.pyc
+.pytest_cache/
+.venv/
+
+# 日志与临时下载分片
+logs/
+*.log
+*.part
+
+# 工具生成的合成中间产物（交付物 frontend/vendor/ 不忽略）
+tools/_synth_*
+
+# 编辑器/系统文件
+.DS_Store
+.idea/
+.vscode/

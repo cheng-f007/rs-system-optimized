@@ -1,0 +1,1195 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RS-System · 遥感数据检索下载与指数处理</title>
+<!-- Leaflet 1.9.4 / shpjs 6 已本地化到 vendor/（源自 unpkg），离线可用；leaflet-draw 未使用，已移除 -->
+<link rel="stylesheet" href="vendor/leaflet.css"/>
+<link rel="stylesheet" href="style.css"/>
+</head>
+<body>
+<aside class="rail">
+  <div class="brand"><em>RS</em><span>System</span></div>
+  <div class="rail-sub">遥感检索 · 指数处理</div>
+  <nav role="tablist" aria-label="功能模块">
+    <div class="rail-sep" data-sep="概览">概览</div>
+    <button class="tab active" data-tab="dashboard" role="tab" aria-selected="true" aria-controls="tab-dashboard" title="数据看板">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 17V9M8 17V4M13 17v-6M18 17V7"/><path d="M2 17h16"/></svg>
+      <span>数据看板</span>
+    </button>
+
+    <div class="rail-sep" data-sep="数据获取">数据获取</div>
+    <button class="tab" role="tab" aria-selected="false" data-tab="download" title="检索下载">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="9" cy="9" r="5.5"/><path d="M13.5 13.5 17 17"/><path d="M9 6.5v5M6.8 9.2 9 11.4l2.2-2.2"/></svg>
+      <span>检索下载</span>
+    </button>
+    <button class="tab" role="tab" aria-selected="false" data-tab="lutan" title="陆探检索">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="10" cy="10" r="7.5"/><circle cx="10" cy="10" r="3.2"/><path d="M10 1v3M10 16v3M1 10h3M16 10h3"/><path d="M10 8.4v1.6l1.3 1"/></svg>
+      <span>陆探检索</span>
+    </button>
+
+    <div class="rail-sep" data-sep="分析处理">分析处理</div>
+    <button class="tab" role="tab" aria-selected="false" data-tab="process" title="指数处理">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 6h14M3 10h14M3 14h14"/><circle cx="7" cy="6" r="1.9" fill="currentColor" stroke="none"/><circle cx="13" cy="10" r="1.9" fill="currentColor" stroke="none"/><circle cx="6" cy="14" r="1.9" fill="currentColor" stroke="none"/></svg>
+      <span>指数处理</span>
+    </button>
+    <button class="tab" role="tab" aria-selected="false" data-tab="series" title="时序分析">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 17V3"/><path d="M3 17h14"/><path d="M5.5 13.5 9 9.5l3 2.5 4.5-6"/></svg>
+      <span>时序分析</span>
+    </button>
+    <button class="tab" role="tab" aria-selected="false" data-tab="insar" title="InSAR 形变">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="10" cy="10" r="2"/><circle cx="10" cy="10" r="5"/><path d="M1.5 10h3M15.5 10h3M10 1.5v3M10 15.5v3"/></svg>
+      <span>InSAR 形变</span>
+    </button>
+
+    <div class="rail-sep" data-sep="专题应用">专题应用</div>
+    <button class="tab" role="tab" aria-selected="false" data-tab="mining" title="矿山专题">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 17 7 8l4 5 3-7 3 11z"/><circle cx="7" cy="4.5" r="1.6"/></svg>
+      <span>矿山专题</span>
+    </button>
+    <button class="tab" role="tab" aria-selected="false" data-tab="eco" title="生态监测">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M10 17v-6M10 11 4.5 6M10 13l5-5"/><path d="M4.5 6c0-2 1.5-3.5 3.5-3.5M15 8c0-2-1.5-3.5-3.5-3.5M10 17c-2 0-3.5-1.2-3.5-3h7c0 1.8-1.5 3-3.5 3z"/></svg>
+      <span>生态监测</span>
+    </button>
+
+    <div class="rail-sep" data-sep="系统管理">系统管理</div>
+    <button class="tab" role="tab" aria-selected="false" data-tab="schedule" title="自动任务">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="M10 5.5V10l3 2"/></svg>
+      <span>自动任务</span>
+    </button>
+    <button class="tab" role="tab" aria-selected="false" data-tab="history" title="历史记录">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M6 3h9a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 15 17H6"/><path d="M6 3a1.5 1.5 0 0 0-1.5 1.5v11A1.5 1.5 0 0 0 6 17"/><path d="M7.5 7h6M7.5 10.5h6M7.5 14h4"/></svg>
+      <span>历史记录</span>
+    </button>
+    <button class="tab" role="tab" aria-selected="false" data-tab="settings" title="设置">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="10" cy="10" r="2.6"/><path d="M10 2.5v2.2M10 15.3v2.2M17.5 10h-2.2M4.7 10H2.5M15.5 4.5l-1.6 1.6M6.1 13.9l-1.6 1.6M15.5 15.5l-1.6-1.6M6.1 6.1 4.5 4.5"/></svg>
+      <span>设置</span>
+    </button>
+  </nav>
+  <div class="rail-foot">
+    <button id="theme-toggle" title="切换明暗主题">
+      <svg class="ic-sun" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="10" cy="10" r="3.5"/><path d="M10 2v2M10 16v2M18 10h-2M4 10H2M15.5 4.5l-1.5 1.5M6 14l-1.5 1.5M15.5 15.5 14 14M6 6 4.5 4.5"/></svg>
+      <svg class="ic-moon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M16.5 12.5A7 7 0 0 1 7.5 3.5a7 7 0 1 0 9 9Z"/></svg>
+      <span class="tt-label">浅色模式</span>
+    </button>
+  </div>
+</aside>
+
+<main>
+  <!-- ============ 数据看板（本地资产驾驶舱，默认首屏） ============ -->
+  <section id="tab-dashboard" class="panel active" role="tabpanel">
+    <div class="dash-head">
+      <div>
+        <h2 class="dash-title">数据看板</h2>
+        <p class="hint">本地资产驾驶舱 · 汇聚场景、任务、成果与存储态势（数据来自本机，非实时云端）</p>
+      </div>
+      <button id="btn-dash-refresh" class="btn small ghost" type="button">↻ 刷新数据</button>
+    </div>
+
+    <div id="dash-error" class="status" aria-live="polite"></div>
+
+    <!-- KPI 卡片区 -->
+    <div class="dash-grid" id="dash-kpis">
+      <div class="kpi"><div class="kpi-label">场景总数</div><div class="kpi-val" id="kpi-scenes">—</div><div class="kpi-sub" id="kpi-scenes-sub">光学 + SAR</div></div>
+      <div class="kpi"><div class="kpi-label">历史任务</div><div class="kpi-val" id="kpi-history">—</div><div class="kpi-sub" id="kpi-history-sub">下载 / 处理</div></div>
+      <div class="kpi"><div class="kpi-label">运行中任务</div><div class="kpi-val" id="kpi-running">—</div><div class="kpi-sub" id="kpi-running-sub">实时队列</div></div>
+      <div class="kpi"><div class="kpi-label">今日新增</div><div class="kpi-val" id="kpi-today">—</div><div class="kpi-sub">条历史记录</div></div>
+      <div class="kpi"><div class="kpi-label">成功率</div><div class="kpi-val" id="kpi-success">—</div><div class="kpi-sub" id="kpi-success-sub">历史任务</div></div>
+      <div class="kpi"><div class="kpi-label">磁盘可用</div><div class="kpi-val" id="kpi-disk">—</div><div class="kpi-sub" id="kpi-disk-sub">下载根目录</div></div>
+    </div>
+
+    <!-- 图表区 -->
+    <div class="dash-charts">
+      <div class="dash-card">
+        <h3>任务构成</h3>
+        <div class="donut-wrap">
+          <div class="donut" id="donut-tasks"><span class="donut-center" id="donut-tasks-label">—</span></div>
+          <ul class="legend" id="legend-tasks"></ul>
+        </div>
+      </div>
+      <div class="dash-card">
+        <h3>存储占用</h3>
+        <div class="donut-wrap">
+          <div class="donut" id="donut-disk"><span class="donut-center" id="donut-disk-label">—</span></div>
+          <ul class="legend" id="legend-disk"></ul>
+        </div>
+      </div>
+      <div class="dash-card dash-card-wide">
+        <h3>近 7 日处理趋势</h3>
+        <div class="spark-wrap"><svg id="spark-trend" class="spark" viewBox="0 0 600 120" preserveAspectRatio="none" aria-label="近7日任务趋势"></svg></div>
+        <div class="spark-axis" id="spark-axis"></div>
+      </div>
+    </div>
+
+    <!-- 进行中任务 + 最近活动 -->
+    <div class="dash-lower">
+      <div class="dash-card">
+        <h3>进行中的任务</h3>
+        <div id="dash-running" class="dash-running"><div class="hint">暂无运行中的任务</div></div>
+      </div>
+      <div class="dash-card">
+        <h3>最近活动</h3>
+        <div id="dash-recent" class="dash-recent"><div class="hint">暂无历史记录</div></div>
+      </div>
+    </div>
+
+    <!-- 快捷入口 -->
+    <div class="dash-card">
+      <h3>快捷入口</h3>
+      <div class="dash-quick">
+        <button class="btn ghost" type="button" data-goto="download">🔍 检索下载</button>
+        <button class="btn ghost" type="button" data-goto="lutan">📡 陆探检索</button>
+        <button class="btn ghost" type="button" data-goto="process">🧮 指数处理</button>
+        <button class="btn ghost" type="button" data-goto="eco">🌿 生态监测</button>
+        <button class="btn ghost" type="button" data-goto="history">📜 历史记录</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 陆探一号检索助手（独立模块） ============ -->
+  <section id="tab-lutan" class="panel" role="tabpanel">
+    <div class="lutan-hero">
+      <h2 class="dash-title">陆探一号 LT-1 检索助手</h2>
+      <p class="hint">L 波段 SAR，全天时全天候、云量不适用。CRESDA 无公开检索 API，本助手按区域/时间/重叠度生成官网检索引导，一键跳转下单；下载产品 ZIP 后到「InSAR 形变」页导入即可做干涉处理。</p>
+    </div>
+    <div class="layout">
+      <aside class="sidebar">
+        <div class="sec">
+          <h3>1. 空间范围（AOI）</h3>
+          <button id="btn-lt-rect" class="btn ghost">🗺 地图框选</button>
+          <div class="coords">
+            <input id="lt-x1" placeholder="minLon"><input id="lt-y1" placeholder="minLat">
+            <input id="lt-x2" placeholder="maxLon"><input id="lt-y2" placeholder="maxLat">
+          </div>
+          <label class="file-label">或上传矢量文件（KML / SHP / GeoJSON / Shapefile.zip）
+            <input type="file" id="lt-aoi-file" accept=".geojson,.json,.zip,.kml,.shp">
+          </label>
+          <div id="lt-aoi-info" class="hint tight"></div>
+        </div>
+        <div class="sec sec-wide">
+          <h3>2. 时间与重叠度</h3>
+          <div class="row">
+            <label>开始 <input type="date" id="lt-start"></label>
+            <label>结束 <input type="date" id="lt-end"></label>
+          </div>
+          <div class="row">
+            <label title="目标区落在影像覆盖内的最小比例，仅本地记录用于官网检索参考">
+              最低重叠度 % <input type="number" id="lt-min-coverage" value="100" min="0" max="100" step="5">
+            </label>
+          </div>
+          <p class="hint tight">SAR 全天时全天候，云量不适用；产品级别固定 L1 SLC，干涉优先同波束同极化。</p>
+          <button id="btn-lutan-assist" class="btn primary">📡 生成官网检索引导</button>
+          <div id="lt-status" class="status" aria-live="polite"></div>
+        </div>
+      </aside>
+      <div class="map-wrap"><div id="lt-map"></div>
+        <button id="btn-lt-clear" class="map-clear-btn" title="移除 AOI 矩形">清除范围</button>
+      </div>
+    </div>
+    <div class="dash-card lutan-flow">
+      <h3>操作流程</h3>
+      <ol class="lutan-steps-inline">
+        <li>在本页框选/上传目标区域，设定时间与重叠度</li>
+        <li>点击「生成官网检索引导」，在弹窗中按步骤到 CRESDA 官网检索下单</li>
+        <li>审核通过后下载 LT-1 产品 ZIP</li>
+        <li>到「InSAR 形变」页导入产品 ZIP 并做干涉形变处理</li>
+      </ol>
+      <p class="hint tight">提示：LT-1 检索助手与光学「检索下载」已分离；自动任务的「陆探一号 · 目录监控导入」仍可用，用于产品落地后自动入库。</p>
+    </div>
+  </section>
+
+  <!-- ============ 检索下载 ============ -->
+  <section id="tab-download" class="panel" role="tabpanel">
+    <div class="layout">
+      <aside class="sidebar">
+        <div class="sec">
+          <h3>1. 选择数据源</h3>
+          <div class="seg">
+            <label><input type="radio" name="source" value="sentinel" checked> 哨兵-2 L2A</label>
+            <label><input type="radio" name="source" value="landsat"> Landsat 8/9 C2 L2</label>
+          </div>
+        </div>
+
+        <div class="sec">
+          <h3>2. 空间范围（AOI）</h3>
+          <button id="btn-rect" class="btn ghost">🗺 地图框选</button>
+          <div class="coords">
+            <input id="w-x1" placeholder="minLon"><input id="w-y1" placeholder="minLat">
+            <input id="w-x2" placeholder="maxLon"><input id="w-y2" placeholder="maxLat">
+          </div>
+          <label class="file-label">或上传矢量文件（KML / SHP / GeoJSON / Shapefile.zip）
+            <input type="file" id="aoi-file" accept=".geojson,.json,.zip,.kml,.shp">
+          </label>
+        </div>
+
+        <div class="sec sec-wide">
+          <h3>3. 时间与云量</h3>
+          <div class="row">
+            <label>开始 <input type="date" id="date-start"></label>
+            <label>结束 <input type="date" id="date-end"></label>
+          </div>
+          <div id="date-hint" class="hint"></div>
+          <div class="row">
+            <label id="sar-level-row">产品级别
+              <select id="product-level">
+                <option value="L2" selected>L2 地表反射率（已含大气校正）</option>
+                <option value="L1">L1 TOA（可跑 6S 专业大气校正）</option>
+              </select>
+            </label>
+            <label id="sar-cloud-row">最大云量 % <input type="number" id="max-cloud" value="20" min="0" max="100" step="5"></label>
+            <label title="影像范围对边界（框选/坐标/边界文件）的空间覆盖比例，低于该值的影像不返回。100% 表示只返回完全覆盖边界的整景影像">
+              最低重叠度 % <input type="number" id="min-coverage" value="100" min="0" max="100" step="5"></label>
+          </div>
+          <div id="level-hint" class="hint tight">L2 可直接算指数；选 L1 才能在「预处理」里用 6S 辐射传输从 TOA 反演地表反射率（体积更大、需自行校正）</div>
+          <button id="btn-search" class="btn primary">🔍 检索</button>
+          <div id="search-status" class="status" aria-live="polite"></div>
+        </div>
+
+        <div class="sec sec-wide">
+          <h3>4. 下载格式与保存路径</h3>
+          <label>下载格式 <select id="dl-format"></select></label>
+          <label>保存目录</label>
+          <div class="path-row">
+            <input id="dl-path" spellcheck="false" placeholder="默认 data/downloads">
+            <button id="btn-browse" class="btn small ghost" type="button">📁 浏览</button>
+          </div>
+          <div id="fmt-hint" class="hint"></div>
+          <div id="disk-info" class="hint"></div>
+        </div>
+      </aside>
+
+      <div class="map-wrap"><div id="map"></div>
+        <button id="btn-clear-preview" class="map-clear-btn" title="移除所有快视图叠加">清除预览</button>
+      </div>
+    </div>
+
+    <div class="results-block">
+      <h3>检索结果 <span id="result-count"></span>
+        <input id="result-filter" class="filter-input" placeholder="筛选产品名/日期…">
+        <button id="btn-download-sel" class="btn small primary" type="button" title="下载勾选的场景">⬇ 批量下载所选</button>
+      </h3>
+      <div class="table-wrap">
+        <table id="results-table">
+          <thead><tr>
+            <th><input type="checkbox" id="sel-all"></th>
+            <th>图册</th>
+            <th class="sortable" data-sort="date">日期 <i></i></th>
+            <th class="sortable" data-sort="cloud">云量% <i></i></th>
+            <th class="sortable" data-sort="coverage" title="影像范围对边界的空间覆盖比例">覆盖度% <i></i></th>
+            <th>产品</th><th>大小</th><th>操作</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- SHP × 边界 空间匹配：用户要求暂时隐藏（代码保留，去掉本注释即可恢复）
+        <div class="match-block">
+          <h3>SHP × 边界 空间匹配 <span class="hint inline">上传矢量要素与检索边界，按覆盖度自动筛出匹配要素并汇总成表单</span></h3>
+          <div class="match-form">
+            <label class="file-label">① SHP 要素（.zip / .shp / .geojson，浏览器读取，不上传原文件）
+              <input type="file" id="match-shp-file" accept=".zip,.shp,.geojson,.json">
+            </label>
+            <label>② 检索边界来源
+              <select id="match-boundary-source">
+                <option value="file">上传边界文件（KML / SHP.zip / GeoJSON）</option>
+                <option value="rect">使用上方检索页框选矩形</option>
+                <option value="clip">使用已加载的裁剪边界</option>
+              </select>
+            </label>
+            <label class="file-label" id="match-boundary-label">上传边界文件
+              <input type="file" id="match-boundary-file" accept=".zip,.shp,.kml,.kmz,.geojson,.json">
+            </label>
+            <label>③ 覆盖度基准
+              <select id="match-basis" title="feature：要素有多少落进边界；boundary：边界有多少被要素覆盖">
+                <option value="feature">要素被边界覆盖 %（推荐）</option>
+                <option value="boundary">边界被要素覆盖 %</option>
+              </select>
+            </label>
+            <label>最低覆盖度 %
+              <input type="number" id="match-min-coverage" value="80" min="0" max="100" step="1">
+            </label>
+            <button id="btn-match" class="btn primary" type="button">🔗 自动匹配</button>
+          </div>
+          <div id="match-shp-info" class="hint tight">尚未载入 SHP 要素。</div>
+          <div id="match-status" class="status" aria-live="polite"></div>
+          <div id="match-summary" class="match-summary" style="display:none"></div>
+          <div id="match-table-wrap" class="table-wrap" style="display:none">
+            <table id="match-table">
+              <thead><tr>
+                <th>#</th>
+                <th>要素 ID / 名称</th>
+                <th>几何类型</th>
+                <th class="sortable" data-sort="area" title="要素面积（等积投影）">面积km² <i></i></th>
+                <th class="sortable" data-sort="cov" title="所选基准的覆盖率">覆盖率% <i></i></th>
+                <th class="sortable" data-sort="cov2" title="另一基准的覆盖率">另一基准% <i></i></th>
+                <th>匹配</th><th>操作</th>
+              </tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div id="match-tools" class="match-tools" style="display:none">
+            <button id="match-csv" class="btn small ghost" type="button">⬇ 导出 CSV</button>
+            <button id="match-geojson" class="btn small ghost" type="button">⬇ 导出 GeoJSON</button>
+            <button id="match-hl" class="btn small ghost" type="button">◎ 地图高亮全部匹配要素</button>
+            <button id="match-clear" class="btn small ghost" type="button">✕ 清除高亮</button>
+            <span class="hint inline">覆盖率按等积投影计算，避免经纬度面积畸变</span>
+          </div>
+        </div>
+    -->
+
+    <div class="tasks-block">
+      <h3>下载任务 <span id="task-poll-status" class="hint inline" aria-live="polite"></span></h3>
+      <div id="task-list" class="task-list"></div>
+    </div>
+  </section>
+
+  <!-- ============ 指数处理 ============ -->
+  <section id="tab-process" class="panel" role="tabpanel">
+    <div class="layout2">
+      <aside class="sidebar">
+        <div class="sec">
+          <h3>1. 选择场景 <span id="scene-count" class="hint inline"></span></h3>
+          <div class="scene-tools">
+            <button id="btn-sel-all" class="btn small ghost" type="button">全选</button>
+            <button id="btn-sel-none" class="btn small ghost" type="button">清空</button>
+            <span class="hint inline">可多选批量计算</span>
+          </div>
+          <div id="scene-list" class="scene-list multi"></div>
+          <label class="file-label">或上传已处理好的 TIF（可多选，生成预览与统计）
+            <input type="file" id="tif-file" accept=".tif,.tiff" multiple>
+          </label>
+          <label class="file-label">或上传影像整包 .zip / .tar / .tar.gz / .tgz（Landsat / 哨兵 / 国产高分 GF-1/2/6 / 高景一号 SuperView-1 官方产品包，可多选）
+            <input type="file" id="scene-file" accept=".zip,.tar,.tar.gz,.tgz" multiple>
+          </label>
+          <label class="file-label folder-label">📁 上传文件夹（自动检索其中所有影像整包 / TIF 并分类导入）
+            <input type="file" id="scene-folder" webkitdirectory directory multiple>
+          </label>
+          <p class="hint tight">国产高分 GF-1/2/6 由 CRESDA 分发（需授权下载，无公开检索 API）：在 <a href="https://data.cresda.cn" target="_blank" rel="noopener">data.cresda.cn</a> 下载产品 ZIP 导入即可做 NDVI/SAVI 本底反演。高景一号 SuperView-1（全色 0.5m / 多光谱 2m）由中国四维/航天世景商业分发，下载产品 ZIP 后同样从上方导入——两者波段号与 Landsat 相反（B1=蓝/B2=绿/B3=红/B4=近红），系统已自动识别。</p>
+        </div>
+
+        <div class="sec sec-wide">
+          <h3>2. 预处理 <span id="pp-level" class="hint inline"></span></h3>
+          <label class="chk pp-auto"><input type="checkbox" id="pp-auto" checked>
+            <span>自动匹配（推荐）：上传后按 L1/L2 级别自动选择预处理流程与方法；取消勾选可人工自选</span>
+          </label>
+          <label>预处理流程
+            <select id="pp-mode" data-idx="" data-key="preprocess">
+              <option value="product">沿用产品自带反射率（L2 已含定标+大气校正）</option>
+              <option value="calib">仅辐射定标（DN → 辐亮度 / 反射率）</option>
+              <option value="atcorr">辐射定标 + 大气校正</option>
+            </select>
+          </label>
+          <div class="row">
+            <label>大气校正方法
+              <select id="pp-method" data-idx="" data-key="pp_method">
+                <option value="6s" selected>6S 辐射传输（专业 · 气溶胶自反演）</option>
+                <option value="rt">简化辐射传输 RT（6S 思路）</option>
+                <option value="dos">暗像元法 DOS（逐波段）</option>
+                <option value="dos_swir">SWIR 参考 DOS（气溶胶外推）</option>
+              </select>
+            </label>
+            <label>暗像元分位 %
+              <input type="number" id="pp-pct" data-idx="" data-key="pp_pct"
+                     value="1" min="0.1" max="10" step="0.1">
+            </label>
+          </div>
+          <div class="row pp-6s">
+            <label>AOD550 气溶胶光学厚度
+              <input type="text" id="pp-aod" data-idx="" data-key="pp_aod"
+                     value="auto" placeholder="auto" autocomplete="off">
+            </label>
+            <label>可降水 g/cm²（0=模型）
+              <input type="number" id="pp-wv" data-idx="" data-key="pp_wv"
+                     value="0" min="0" max="8" step="0.1">
+            </label>
+          </div>
+          <div class="row">
+            <label>地面高程 km
+              <input type="number" id="pp-elev" data-idx="" data-key="pp_elev"
+                     value="0" min="0" max="6" step="0.1">
+            </label>
+            <label class="pp-rt">能见度 km
+              <input type="number" id="pp-vis" data-idx="" data-key="pp_vis"
+                     value="23" min="1" max="100" step="1">
+            </label>
+          </div>
+          <div class="row">
+            <label>大气模型
+              <select id="pp-atmo" data-idx="" data-key="pp_atmo">
+                <option value="tropical">Tropical 热带（纬度 &lt;30°）</option>
+                <option value="mls" selected>Mid-Latitude Summer 中纬夏季</option>
+                <option value="mlw">Mid-Latitude Winter 中纬冬季</option>
+                <option value="sas">Sub-Arctic Summer 亚寒带夏季</option>
+                <option value="saw">Sub-Arctic Winter 亚寒带冬季</option>
+              </select>
+            </label>
+            <label>气溶胶模型
+              <select id="pp-aerosol" data-idx="" data-key="pp_aerosol">
+                <option value="rural" selected>Continental 大陆/乡村</option>
+                <option value="urban">Urban 城市/工业</option>
+                <option value="maritime">Maritime 海洋/海岸</option>
+                <option value="desert">Desert 沙漠/沙尘</option>
+              </select>
+            </label>
+          </div>
+          <label id="pp-alpha-wrap">气溶胶波长指数 α
+            <input type="number" id="pp-alpha" data-idx="" data-key="pp_alpha"
+                   value="1.3" min="0.5" max="2" step="0.1">
+          </label>
+          <div id="pp-info" class="hint tight">勾选场景后显示产品级别与预处理建议</div>
+          <div class="clip-actions">
+            <button id="btn-pp-preview" class="btn small ghost" type="button">🔬 预处理预览</button>
+            <button id="btn-pp-report" class="btn small ghost" type="button">📄 上次报告</button>
+          </div>
+          <div id="pp-status" class="status" aria-live="polite"></div>
+          <div id="pp-preview" class="pp-preview"></div>
+        </div>
+
+        <div class="sec">
+          <h3>3. 选择指数</h3>
+          <div id="idx-grid" class="idx-grid"></div>
+          <label class="chk"><input type="checkbox" id="clip-aoi"> 仅处理检索页框选范围（矩形）</label>
+        </div>
+
+        <div class="sec sec-wide">
+          <h3>4. 边界裁剪（可选）</h3>
+          <label class="chk"><input type="checkbox" id="clip-kml"> 按边界文件精确裁剪结果</label>
+          <label class="file-label" id="clip-file-label">上传边界（KML / KMZ / GeoJSON / SHP）
+            <input type="file" id="clip-file" accept=".kml,.kmz,.geojson,.json,.shp,.zip">
+          </label>
+          <div id="clip-info" class="hint tight">未选择边界文件；不勾选则处理整个影像</div>
+          <div class="clip-actions">
+            <button id="btn-clip-preview" class="btn small ghost" type="button" disabled>🗺 预览边界</button>
+            <button id="btn-clip-clear" class="btn small ghost" type="button" disabled>移除</button>
+          </div>
+          <div class="hint tight">裁剪按边界多边形逐像元判定（不是外包矩形）：边界外置为 NoData，输出范围按边界裁切。</div>
+          <div class="hint tight">边界仅临时使用：只缓存在服务内存中，不写入磁盘、不进历史记录；点击「移除」、关闭页面或重启服务后自动释放（重跑历史任务时按边界外包矩形近似）。</div>
+        </div>
+
+        <div class="sec sec-wide">
+          <h3>5. 算法参数</h3>
+          <details class="pg" id="pg-global-wrap">
+            <summary>云掩膜 / 大影像</summary>
+            <div class="pg-body" id="pg-global"></div>
+          </details>
+          <div id="idx-params"></div>
+        </div>
+
+        <div class="sec sec-wide">
+          <h3>6. 结果输出</h3>
+          <label>输出目录</label>
+          <div class="path-row">
+            <input id="res-path" spellcheck="false" placeholder="默认 data/results">
+            <button id="btn-browse-res" class="btn small ghost" type="button">📁 浏览</button>
+            <button id="btn-open-res" class="btn small ghost" type="button">📂 打开</button>
+          </div>
+          <div id="res-disk-info" class="hint"></div>
+          <div id="res-struct-hint" class="hint tight"></div>
+        </div>
+
+        <div class="sec sec-wide">
+          <h3>7. 运行</h3>
+          <button id="btn-process" class="btn primary">▶ 运行计算</button>
+          <div id="process-status" class="status" aria-live="polite"></div>
+        </div>
+      </aside>
+
+      <div class="results-col">
+        <div class="results-block">
+          <h3>处理结果 <span id="result-scene-label" class="hint inline"></span>
+            <a id="summary-link" class="btn small ghost" style="display:none"
+               title="最近一次批处理的统计汇总表（CSV）">📊 汇总表</a>
+          </h3>
+          <div id="process-tasks" class="task-list"></div>
+          <div id="result-gallery"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 时序分析 ============ -->
+  <section id="tab-series" class="panel" role="tabpanel">
+    <div class="layout2">
+      <aside class="sidebar">
+        <div class="sec">
+          <h3>1. 指数与时相</h3>
+          <label>指数
+            <select id="series-index">
+              <option value="NDVI">NDVI 植被指数</option>
+              <option value="FVC">FVC 植被覆盖度</option>
+              <option value="SAVI">SAVI 土壤调节植被指数</option>
+              <option value="EVI">EVI 增强型植被指数</option>
+              <option value="NDWI">NDWI 水体指数</option>
+              <option value="BSI">BSI 裸土指数</option>
+              <option value="LST">LST 地表温度</option>
+              <option value="TVDI">TVDI 干旱指数（Landsat）</option>
+              <option value="RSEI">RSEI 生态指数（Landsat）</option>
+            </select>
+          </label>
+          <input id="series-q" class="filter-input" placeholder="搜索场景（日期 / 来源）…">
+          <div id="series-scenes" class="scene-list multi"></div>
+          <label class="chk"><input type="checkbox" id="series-clip" checked> 使用检索页 AOI 范围</label>
+          <label class="chk"><input type="checkbox" id="series-norm"> 相对辐射归一化（以最早一景为基准）</label>
+          <p class="hint">勾选后各景反射率先线性拉齐到最早一景，消除跨传感器/大气条件造成的曲线台阶。</p>
+        </div>
+
+        <div class="sec">
+          <h3>2. 处理边界（可选）</h3>
+          <label class="chk"><input type="checkbox" id="sclip-kml"> 按边界文件精确裁剪（时序与差值共用）</label>
+          <label class="file-label">上传边界（KML / KMZ / GeoJSON / SHP）
+            <input type="file" id="sclip-file" accept=".kml,.kmz,.geojson,.json,.shp,.zip">
+          </label>
+          <div id="sclip-info" class="hint tight">未选择边界文件；不勾选则按场景/检索框范围计算</div>
+          <div class="clip-actions">
+            <button id="btn-sclip-preview" class="btn small ghost" type="button" disabled>🗺 预览边界</button>
+            <button id="btn-sclip-clear" class="btn small ghost" type="button" disabled>移除</button>
+          </div>
+          <p class="hint">与「指数处理」页的边界裁剪逻辑一致：按边界多边形逐像元裁剪，统计只计边界内像元，差值图边界外为 NoData。</p>
+          <p class="hint">边界仅临时使用（服务内存缓存，不落盘、不进历史）；移除/关闭页面/重启服务即释放，重新计算需再次上传。</p>
+        </div>
+
+        <div class="sec sec-wide">
+          <h3>3. 计算时序</h3>
+          <button id="btn-series" class="btn primary">📈 计算时序曲线</button>
+          <div id="series-status" class="status" aria-live="polite"></div>
+        </div>
+
+        <div class="sec">
+          <h3>4. 两期差值</h3>
+          <label>前期 <select id="diff-a"></select></label>
+          <label>后期 <select id="diff-b"></select></label>
+          <label>辐射归一化
+            <select id="diff-norm">
+              <option value="none">不归一化（原值相减）</option>
+              <option value="pif">伪不变特征法（推荐）</option>
+              <option value="hist">直方图匹配（快速）</option>
+            </select>
+          </label>
+          <p class="hint">跨传感器或两期大气条件差异大时建议启用：先把后期反射率线性拉齐到前期基准再相减，消除 0.02~0.05 的系统性偏移。LST 只用热红外波段，不受影响。</p>
+          <button id="btn-diff" class="btn">🆚 计算差值图</button>
+          <div id="diff-status" class="status" aria-live="polite"></div>
+        </div>
+      </aside>
+
+      <div class="results-col">
+        <div class="results-block">
+          <h3>指数时序曲线</h3>
+          <div id="series-chart" class="chart-box"><span class="hint">勾选 2 景以上场景后点击「计算时序曲线」</span></div>
+          <div id="series-analysis" class="analysis-box"></div>
+        </div>
+        <div class="results-block">
+          <h3>差值结果</h3>
+          <div id="diff-result" class="diff-box"><span class="hint">选择前后两期场景可生成差值图（后期 − 前期）</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 矿山环境监测专题 ============ -->
+  <section id="tab-mining" class="panel" role="tabpanel">
+    <div class="layout2">
+      <aside class="sidebar">
+        <div class="sec">
+          <h3>范围与场景</h3>
+          <label class="chk"><input type="checkbox" id="mt-clip" checked> 使用检索页 AOI 范围（矩形）</label>
+          <div class="boundary-box">
+            <label class="chk"><input type="checkbox" id="mt-boundary"> 按上传边界精确裁剪（逐像元）</label>
+            <label class="file-label" id="mt-boundary-file-label">上传边界（KML / KMZ / GeoJSON / SHP.zip）
+              <input type="file" id="mt-boundary-file" accept=".kml,.kmz,.geojson,.json,.shp,.zip">
+            </label>
+            <div id="mt-boundary-info" class="hint tight">未选择边界文件；不勾选则按矩形/整景计算</div>
+            <div class="clip-actions">
+              <button id="btn-mt-boundary-preview" class="btn small ghost" type="button" disabled>🗺 预览边界</button>
+              <button id="btn-mt-boundary-clear" class="btn small ghost" type="button" disabled>移除</button>
+            </div>
+            <p class="hint tight">边界按多边形逐像元裁剪（非外包矩形），边界外为 NoData、面积只计边界内像元；临时边界不落盘/不进历史，移除或重启后需重新上传。</p>
+          </div>
+          <input id="mt-q" class="filter-input" placeholder="搜索场景（日期 / 来源）…">
+          <div id="mt-scenes" class="scene-list multi"></div>
+          <p class="hint">勾选 2 景以上做尾矿库面积时序；「采坑裸土分级」取勾选的第一景；「排土场变化」取最早与最晚勾选景。</p>
+        </div>
+        <div class="sec">
+          <h3>尾矿库 / 沉陷积水时序</h3>
+          <label>水体判据
+            <select id="mt-water-formula">
+              <option value="mndwi">MNDWI（GREEN-SWIR1，矿区推荐）</option>
+              <option value="ndwi">NDWI（GREEN-NIR）</option>
+            </select>
+          </label>
+          <label>水体阈值
+            <input type="number" id="mt-water-th" value="0.1" min="-0.5" max="0.8" step="0.05">
+          </label>
+          <p class="hint">浑浊煤泥水 / 尾矿库建议 0.1~0.2 更严，减少湿裸地误判。</p>
+          <button id="btn-mt-water" class="btn primary">🌊 计算面积时序</button>
+          <div id="mt-water-status" class="status" aria-live="polite"></div>
+        </div>
+        <div class="sec">
+          <h3>采坑 / 排土场裸土分级</h3>
+          <p class="hint">单景 BSI 分级（< -0.1 覆盖、-0.1~0.1 轻度、0.1~0.3 中度、>0.3 重度采掘面），输出面积表与 CSV。</p>
+          <button id="btn-mt-bare" class="btn primary">⛏ 裸土分级</button>
+          <div id="mt-bare-status" class="status" aria-live="polite"></div>
+        </div>
+        <div class="sec">
+          <h3>排土场变化 / 复垦检测</h3>
+          <label>BSI 差值阈值
+            <input type="number" id="mt-dump-th" value="0.03" min="0.005" max="0.2" step="0.005">
+          </label>
+          <label class="chk"><input type="checkbox" id="mt-dump-cross" checked> NDVI 交叉验证（排除季相差异）</label>
+          <button id="btn-mt-dump" class="btn primary">🆚 两期变化检测</button>
+          <div id="mt-dump-status" class="status" aria-live="polite"></div>
+        </div>
+      </aside>
+      <div class="results-col">
+        <div class="results-block">
+          <h3>尾矿库面积时序</h3>
+          <div id="mt-water-chart" class="chart-box"><span class="hint">勾选场景后计算水体面积随时间变化</span></div>
+          <div id="mt-water-result" class="analysis-box"></div>
+        </div>
+        <div class="results-block">
+          <h3>裸土分级 / 变化检测结果</h3>
+          <div id="mt-classes" class="analysis-box"><span class="hint">「裸土分级」与「两期变化检测」的面积表显示在此</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 生态监测（二期：六大生态系统分类） ============ -->
+  <section id="tab-eco" class="panel" role="tabpanel">
+    <div class="eco-subtabs" role="tablist">
+      <button class="eco-subtab active" data-eco-sub="legacy" role="tab">二期·生态分类（本底）</button>
+      <button class="eco-subtab" data-eco-sub="phase3" role="tab">三期·格局/城镇/水域</button>
+      <button class="eco-subtab" data-eco-sub="phase4" role="tab">四期·退化/耕地</button>
+      <button class="eco-subtab" data-eco-sub="ml" role="tab">五期·机器学习分类</button>
+    </div>
+    <div class="layout2">
+      <aside class="sidebar">
+        <div class="sec">
+          <h3>范围与场景（共用）</h3>
+          <label class="chk"><input type="checkbox" id="ec-clip" checked> 使用检索页 AOI 范围（矩形）</label>
+          <div class="boundary-box">
+            <label class="chk"><input type="checkbox" id="ec-boundary"> 按上传边界精确裁剪（逐像元）</label>
+            <label class="file-label" id="ec-boundary-file-label">上传边界（KML / KMZ / GeoJSON / SHP.zip）
+              <input type="file" id="ec-boundary-file" accept=".kml,.kmz,.geojson,.json,.shp,.zip">
+            </label>
+            <div id="ec-boundary-info" class="hint tight">未选择边界文件；不勾选则按矩形/整景计算</div>
+            <div class="clip-actions">
+              <button id="btn-ec-boundary-preview" class="btn small ghost" type="button" disabled>🗺 预览边界</button>
+              <button id="btn-ec-boundary-clear" class="btn small ghost" type="button" disabled>移除</button>
+            </div>
+            <p class="hint tight">裁剪在「单景分类」时按边界逐像元生效；三期/四期分析消费已分类结果，须用同一边界逐景分类以保证可比。临时边界不落盘/不进历史。</p>
+          </div>
+          <input id="ec-q" class="filter-input" placeholder="搜索场景（日期 / 来源）…">
+          <div id="ec-scenes" class="scene-list multi"></div>
+          <p class="hint">勾选单景做分类；勾选 2 景以上做跨期分析（按日期排序）。三期/四期需先对所选场景逐一完成「单景分类」。</p>
+        </div>
+
+        <!-- 二期控制（六大生态系统分类与宏观生态监测本底） -->
+        <div class="eco-sub-ctrl" data-eco-sub="legacy">
+          <div class="sec">
+            <h3>生态系统分类</h3>
+            <p class="hint">决策树六类：森林 / 灌丛 / 草地 / 湿地水体 / 农田 / 城镇。阈值为经验值，可在规则面板调整。</p>
+            <button id="btn-ec-classify" class="btn primary">🌿 单景分类</button>
+            <div id="ec-classify-status" class="status" aria-live="polite"></div>
+          </div>
+          <div class="sec">
+            <h3>植被长势动态</h3>
+            <label>距平指数
+              <select id="ec-growth-idx">
+                <option value="NDVI">NDVI 归一化植被指数</option>
+                <option value="EVI">EVI 增强植被指数</option>
+              </select>
+            </label>
+            <p class="hint">逐景全域均值 + 区域基线距平 + Mann-Kendall 趋势。</p>
+            <button id="btn-ec-growth" class="btn primary">📈 计算长势动态</button>
+            <div id="ec-growth-status" class="status" aria-live="polite"></div>
+          </div>
+          <div class="sec">
+            <h3>分类规则（可编辑阈值）</h3>
+            <div id="ec-rules" class="analysis-box"><span class="hint">加载中…</span></div>
+          </div>
+        </div>
+
+        <!-- 三期控制 -->
+        <div class="eco-sub-ctrl" data-eco-sub="phase3" hidden>
+          <div class="sec">
+            <h3>跨期预检</h3>
+            <p class="hint tight">校验网格 / 规则版本 / 季相 / 传感器一致性；BLOCK 级不一致将阻止跨期分析。</p>
+            <button id="btn-ec-quality" class="btn">🔍 跨期一致性预检</button>
+            <div id="ec-quality-status" class="status" aria-live="polite"></div>
+          </div>
+          <div class="sec">
+            <h3>格局演变与边界变迁</h3>
+            <label>连通邻域
+              <select id="ec-trans-conn"><option value="4">4 邻域（默认）</option><option value="8">8 邻域</option></select>
+            </label>
+            <p class="hint tight">NP/PD/LPI/ED/SPLIT/AI/SIDI/SHDI + 6×6 转移矩阵 + 逐类边界位移。</p>
+            <button id="btn-ec-transition" class="btn primary">🔄 计算格局演变</button>
+            <div id="ec-transition-status" class="status" aria-live="polite"></div>
+          </div>
+          <div class="sec">
+            <h3>城镇扩张与绿化</h3>
+            <label class="chk"><input type="checkbox" id="ec-urban-green"> 同时计算城镇绿化覆盖 UGC</label>
+            <p class="hint tight">扩张强度 UEII / 重心迁移 / 紧凑度；UGC 需额外计算 FVC/NDVI。</p>
+            <button id="btn-ec-urban" class="btn primary">🏙️ 计算城镇扩张</button>
+            <div id="ec-urban-status" class="status" aria-live="polite"></div>
+          </div>
+          <div class="sec">
+            <h3>水域湿地动态</h3>
+            <p class="hint tight">水域面积变化 + 水系格局 + 永久/季节/偶发水体频次（需≥2 期）。</p>
+            <button id="btn-ec-water" class="btn primary">💧 计算水域动态</button>
+            <div id="ec-water-status" class="status" aria-live="polite"></div>
+          </div>
+        </div>
+
+        <!-- 四期控制 -->
+        <div class="eco-sub-ctrl" data-eco-sub="phase4" hidden>
+          <div class="sec">
+            <h3>土壤退化代理指标</h3>
+            <label class="chk"><input type="checkbox" id="ec-deg-sand" checked> 沙化风险</label>
+            <label class="chk"><input type="checkbox" id="ec-deg-salt" checked> 盐渍化风险</label>
+            <label class="chk"><input type="checkbox" id="ec-deg-erosion" checked> 侵蚀风险</label>
+            <label class="chk"><input type="checkbox" id="ec-deg-mask" checked> 掩膜水体/城镇</label>
+            <p class="hint tight">均为表观/风险代理，非实测非反演；无 SWIR 的四波段只出可疑级。</p>
+            <button id="btn-ec-degradation" class="btn primary">🏜️ 评估退化风险</button>
+            <div id="ec-degradation-status" class="status" aria-live="polite"></div>
+          </div>
+          <div class="sec">
+            <h3>耕地范围变化</h3>
+            <label class="chk"><input type="checkbox" id="ec-farm-strict" checked> 严格模式（季相差>30 天拒绝出数）</label>
+            <p class="hint tight">稳定 / 转入 / 转出 / 动态度 + 退耕还林 / 建设占用方向。</p>
+            <button id="btn-ec-farmland" class="btn primary">🌾 计算耕地变化</button>
+            <div id="ec-farmland-status" class="status" aria-live="polite"></div>
+          </div>
+          <div class="sec">
+            <h3>耕地碎片化</h3>
+            <label>连通邻域
+              <select id="ec-frag-conn"><option value="4">4 邻域（默认）</option><option value="8">8 邻域</option></select>
+            </label>
+            <p class="hint tight">NP/MPA/PD/ED/DIV/AI/LSI + FI 综合指数（首期基线=1，越大越碎）。</p>
+            <button id="btn-ec-fragmentation" class="btn primary">🧩 计算碎片化</button>
+            <div id="ec-fragmentation-status" class="status" aria-live="polite"></div>
+          </div>
+        </div>
+
+        <!-- 五期机器学习控制 -->
+        <div class="eco-sub-ctrl" data-eco-sub="ml" hidden>
+          <div class="sec">
+            <h3>模型状态</h3>
+            <div id="ec-ml-status" class="analysis-box"><span class="hint">加载中…</span></div>
+          </div>
+          <div class="sec">
+            <h3>训练模型</h3>
+            <label>样本来源
+              <select id="ec-ml-source">
+                <option value="tree">决策树高置信引导（零标注）</option>
+                <option value="local">本地标签 GeoTIFF</option>
+              </select>
+            </label>
+            <label id="ec-ml-label-wrap" hidden>标签文件路径（服务器本地绝对路径）
+              <input id="ec-ml-label-path" class="filter-input" placeholder="data/labels/my_label.tif">
+            </label>
+            <label>boosting 轮数 <input id="ec-ml-rounds" type="number" value="300" min="10" max="5000"></label>
+            <label>引导置信度 <input id="ec-ml-minconf" type="number" value="0.7" min="0.35" max="1" step="0.05"></label>
+            <p class="hint tight">勾选 1 景以上作训练样本；决策树引导模式无需标注，用高置信像元作伪标签。训练为后台任务。</p>
+            <button id="btn-ec-ml-train" class="btn primary">🤖 训练模型</button>
+            <div id="ec-ml-train-status" class="status" aria-live="polite"></div>
+          </div>
+          <div class="sec">
+            <h3>模型管理</h3>
+            <div id="ec-ml-models" class="analysis-box"><span class="hint">点击刷新查看已训练模型</span></div>
+            <button id="btn-ec-ml-refresh" class="btn">🔄 刷新模型列表</button>
+            <label>激活版本 <input id="ec-ml-version" class="filter-input" placeholder="留空用当前激活版本"></label>
+            <button id="btn-ec-ml-activate" class="btn">✅ 激活所选版本</button>
+            <div id="ec-ml-activate-status" class="status" aria-live="polite"></div>
+          </div>
+          <div class="sec">
+            <h3>ML 分类与对比</h3>
+            <p class="hint tight">对勾选的首景执行 ML 分类（结果写入独立目录，不覆盖决策树）；对比需该景已有决策树分类结果。</p>
+            <button id="btn-ec-ml-predict" class="btn primary">🧠 ML 分类</button>
+            <button id="btn-ec-ml-compare" class="btn">⚖️ 与决策树对比</button>
+            <div id="ec-ml-predict-status" class="status" aria-live="polite"></div>
+          </div>
+        </div>
+      </aside>
+
+      <div class="results-col">
+        <!-- 二期结果（分类本底） -->
+        <div class="eco-sub-panel" data-eco-sub="legacy">
+          <div class="results-block">
+            <h3>分类专题图与面积占比</h3>
+            <div id="ec-map" class="chart-box"><span class="hint">分类后显示专题图预览</span></div>
+            <div id="ec-classes" class="analysis-box"><span class="hint">分类结果的六类面积表显示在此</span></div>
+          </div>
+          <div class="results-block">
+            <h3>植被长势动态</h3>
+            <div id="ec-growth-chart" class="chart-box"><span class="hint">计算后显示逐景 NDVI 均值与距平趋势</span></div>
+            <div id="ec-growth-result" class="analysis-box"></div>
+          </div>
+        </div>
+
+        <!-- 三期结果 -->
+        <div class="eco-sub-panel" data-eco-sub="phase3" hidden>
+          <div class="results-block">
+            <h3>跨期一致性预检</h3>
+            <div id="ec-quality-result" class="analysis-box"><span class="hint">点击左侧「跨期一致性预检」查看</span></div>
+          </div>
+          <div class="results-block">
+            <h3>格局指标演变</h3>
+            <div id="ec-transition-chart" class="chart-box"><span class="hint">计算后显示逐期格局指标</span></div>
+            <div id="ec-transition-result" class="analysis-box"></div>
+          </div>
+          <div class="results-block">
+            <h3>城镇扩张与绿化</h3>
+            <div id="ec-urban-result" class="analysis-box"><span class="hint">计算后显示扩张强度、形态与绿化覆盖</span></div>
+          </div>
+          <div class="results-block">
+            <h3>水域湿地动态</h3>
+            <div id="ec-water-chart" class="chart-box"><span class="hint">计算后显示水域面积时序</span></div>
+            <div id="ec-water-result" class="analysis-box"></div>
+          </div>
+        </div>
+
+        <!-- 四期结果 -->
+        <div class="eco-sub-panel" data-eco-sub="phase4" hidden>
+          <div class="results-block">
+            <h3>土壤退化风险分级</h3>
+            <div id="ec-degradation-result" class="analysis-box"><span class="hint">计算后显示沙化/盐渍化/侵蚀分级面积表</span></div>
+          </div>
+          <div class="results-block">
+            <h3>耕地范围变化</h3>
+            <div id="ec-farmland-result" class="analysis-box"><span class="hint">计算后显示耕地转入转出与方向</span></div>
+          </div>
+          <div class="results-block">
+            <h3>耕地碎片化</h3>
+            <div id="ec-fragmentation-chart" class="chart-box"><span class="hint">计算后显示 FI 综合指数曲线</span></div>
+            <div id="ec-fragmentation-result" class="analysis-box"></div>
+          </div>
+        </div>
+
+        <!-- 五期机器学习结果 -->
+        <div class="eco-sub-panel" data-eco-sub="ml" hidden>
+          <div class="results-block">
+            <h3>训练精度</h3>
+            <div id="ec-ml-train-result" class="analysis-box"><span class="hint">训练完成后显示混淆矩阵与精度指标</span></div>
+          </div>
+          <div class="results-block">
+            <h3>ML 分类结果</h3>
+            <div id="ec-ml-result" class="analysis-box"><span class="hint">ML 分类后显示六类面积表</span></div>
+          </div>
+          <div class="results-block">
+            <h3>决策树 vs ML 对比</h3>
+            <div id="ec-ml-compare-result" class="analysis-box"><span class="hint">对比后显示一致性混淆矩阵与面积差</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ InSAR 形变（陆探一号 LT-1） ============ -->
+  <section id="tab-insar" class="panel" role="tabpanel">
+    <div class="layout2">
+      <aside class="sidebar">
+        <div class="sec">
+          <h3>1. 陆探一号数据获取</h3>
+          <p class="hint tight">LT-1（L 波段差分干涉 SAR）数据由
+            <a href="https://data.cresda.cn" target="_blank">中国资源卫星应用中心</a>
+            统一分发：注册账号 → 数据检索 → 订单申请 → 审核后下载。
+            请先在「陆探检索」页用检索助手生成官网检索引导，
+            下单下载产品后，用下面两种方式入库：</p>
+          <label class="file-label">① 上传官方产品整包 .zip / .tar / .tar.gz / .tgz（LT1x_…_SLC_HH_…，可多选）
+            <input type="file" id="insar-file" accept=".zip,.tar,.tar.gz,.tgz" multiple>
+          </label>
+          <label class="file-label folder-label">📁 上传文件夹（自动检索其中所有产品包）
+            <input type="file" id="insar-folder" webkitdirectory directory multiple>
+          </label>
+          <div class="path-row">
+            <input id="insar-path" spellcheck="false" placeholder="② 本地 ZIP / TAR / 解压目录路径">
+            <button id="btn-insar-import" class="btn small ghost" type="button">导入</button>
+          </div>
+          <p class="hint tight">说明：订单链接自动下载已下线，请下载产品 ZIP 后导入。</p>
+          <div id="insar-status" class="status" aria-live="polite"></div>
+        </div>
+
+        <div class="sec">
+          <h3>2. 处理路线</h3>
+          <div class="route-switch">
+            <label class="chk"><input type="radio" name="insar-route" value="dinsar" checked> DInSAR 差分干涉（单对）</label>
+            <label class="chk"><input type="radio" name="insar-route" value="sbas"> SBAS 小基线集（多景时序）</label>
+          </div>
+          <p class="hint tight">DInSAR：两景 SLC 快速判读单次形变；SBAS：多景构成小基线网，反演长时间序列形变与平均速率。</p>
+        </div>
+
+        <div id="dinsar-panel">
+        <div class="sec">
+          <h3>3. 选择干涉对（DInSAR）</h3>
+          <div id="insar-scenes" class="scene-list multi"></div>
+          <div class="row">
+            <label>主影像 <select id="insar-master"></select></label>
+            <label>从影像 <select id="insar-slave"></select></label>
+          </div>
+          <div id="insar-pairs" class="hint tight"></div>
+          <p class="hint tight">推荐对按「同波束/同极化、时间基线短」自动排序；
+            LT1A+LT1B 同日 acquisitions（BIST 双星伴飞）时间基线≈0，相干性最佳。</p>
+        </div>
+
+        <div class="sec sec-wide">
+          <h3>4. DInSAR 处理参数</h3>
+          <div class="row">
+            <label>Goldstein 滤波 α
+              <input type="number" id="insar-alpha" value="0.5" min="0" max="1" step="0.1">
+            </label>
+            <label>形变统计相干下限
+              <input type="number" id="insar-cohmin" value="0.35" min="0" max="1" step="0.05">
+            </label>
+          </div>
+          <label class="chk"><input type="checkbox" id="insar-detrend" checked> 去轨道趋势（一次平面）</label>
+          <p class="hint tight">多视倍数自动选择（目标边长 560 px）；相位解缠为最小二乘法（DCT）。</p>
+          <button id="btn-insar-run" class="btn primary">🛰 运行 DInSAR</button>
+          <div id="insar-run-status" class="status" aria-live="polite"></div>
+        </div>
+        </div>
+
+        <div id="sbas-panel" style="display:none">
+        <div class="sec">
+          <h3>3. 选择场景（SBAS，至少 3 景）</h3>
+          <div id="sbas-scenes" class="scene-list multi"></div>
+          <p class="hint tight">勾选同波束/同极化的多景 SLC；按日期排序构成小基线网络。建议 5 景以上以提高冗余。</p>
+        </div>
+        <div class="sec sec-wide">
+          <h3>4. SBAS 反演参数</h3>
+          <div class="row">
+            <label>最大时间基线（天）
+              <input type="number" id="sbas-tbase" value="365" min="1" step="1">
+            </label>
+            <label>最大空间基线（m，留空不限）
+              <input type="number" id="sbas-bperp" value="" min="0" step="1" placeholder="不限">
+            </label>
+          </div>
+          <div class="row">
+            <label>闭环残差阈值（rad）
+              <input type="number" id="sbas-closure" value="1.5" min="0" step="0.1">
+            </label>
+            <label>相干下限
+              <input type="number" id="sbas-cohmin" value="0.35" min="0" max="1" step="0.05">
+            </label>
+          </div>
+          <p class="hint tight">小基线网按时间/空间基线阈值构建并保证连通；闭环残差超限的干涉对自动剔除；速率为线性拟合（mm/年）。</p>
+          <button id="btn-sbas-run" class="btn primary">🛰 运行 SBAS 时序</button>
+          <div id="sbas-run-status" class="status" aria-live="polite"></div>
+        </div>
+        </div>
+      </aside>
+
+      <div class="results-col">
+        <div class="results-block">
+          <h3>SAR 处理结果</h3>
+          <div id="insar-tasks" class="task-list"></div>
+          <div id="insar-report"><span class="hint">选择路线并运行后，这里显示 DInSAR 干涉图或 SBAS 时序/速率结果。</span></div>
+          <div id="sbas-report"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 自动任务 ============ -->
+  <section id="tab-schedule" class="panel" role="tabpanel">
+    <div class="settings-box">
+      <h3>新建定时任务</h3>
+      <p class="hint">三类任务：① 光学——按设定间隔自动检索新影像，开启「自动下载」下载最新一景并可选自动计算指数；② 陆探一号——监控目录，出现新 LT-1 产品包（ZIP / 解压目录）自动导入入库；③ InSAR——监控目录自动导入新景后，以固定主影像与最新未处理从影像自动做干涉形变处理。</p>
+      <div class="form grid2">
+        <label>任务名称 <input id="sch-name" placeholder="如：袁大滩月度监测"></label>
+        <label>任务类型
+          <select id="sch-kind">
+            <option value="optical">光学检索 + 指数处理</option>
+            <option value="lutan">陆探一号 · 目录监控导入</option>
+            <option value="insar">InSAR · 形变自动处理</option>
+          </select>
+        </label>
+        <div id="sch-optical" style="display:contents">
+          <label>数据源
+            <select id="sch-source">
+              <option value="sentinel">哨兵-2 L2A</option>
+              <option value="landsat">Landsat 8/9 C2 L2</option>
+            </select>
+          </label>
+          <label>回看天数 <input type="number" id="sch-days" value="30" min="1" max="365"></label>
+          <label>最大云量 % <input type="number" id="sch-cloud" value="20" min="0" max="100"></label>
+          <label title="影像范围对边界的空间覆盖比例，低于该值的影像不参与自动下载">最低覆盖度 % <input type="number" id="sch-coverage" value="100" min="0" max="100"></label>
+          <label>每次最多景数 <input type="number" id="sch-limit" value="10" min="1" max="100"></label>
+        </div>
+        <label>执行间隔
+          <select id="sch-interval">
+            <option value="24">每天</option>
+            <option value="72">每 3 天</option>
+            <option value="168">每周</option>
+          </select>
+        </label>
+      </div>
+      <div class="form grid2" id="sch-watch-block" style="display:none">
+        <label style="grid-column:1/-1">监控目录（LT-1 产品 ZIP / 解压目录放入后自动导入）
+          <input id="sch-watch" placeholder="如 F:\data\LT1_orders">
+        </label>
+      </div>
+      <div class="form grid2" id="sch-master-block" style="display:none">
+        <label style="grid-column:1/-1">InSAR 固定主影像（留空则自动选最早一景）
+          <select id="sch-master">
+            <option value="">自动（最早一景）</option>
+          </select>
+        </label>
+      </div>
+      <div class="sch-row" id="sch-optical-opts">
+        <label class="chk" title="AOI 取自「检索下载」页的框选/坐标">🔒 自动沿用检索页 AOI 空间范围</label>
+        <label class="chk"><input type="checkbox" id="sch-dl"> 自动下载最新一景</label>
+      </div>
+      <div class="sch-row" id="sch-idx-row">
+        <span class="hint">下载后自动计算：</span>
+        <label class="chk"><input type="checkbox" class="sch-idx" value="NDVI" checked> NDVI 归一化植被指数</label>
+        <label class="chk"><input type="checkbox" class="sch-idx" value="FVC"> FVC 植被覆盖度</label>
+        <label class="chk"><input type="checkbox" class="sch-idx" value="SAVI"> SAVI 土壤调节植被指数</label>
+        <label class="chk"><input type="checkbox" class="sch-idx" value="EVI"> EVI 增强型植被指数</label>
+        <label class="chk"><input type="checkbox" class="sch-idx" value="NDWI"> NDWI 水体指数</label>
+        <label class="chk"><input type="checkbox" class="sch-idx" value="BSI"> BSI 裸土指数</label>
+        <label class="chk"><input type="checkbox" class="sch-idx" value="LST"> LST 地表温度</label>
+        <label class="chk"><input type="checkbox" class="sch-idx" value="TVDI"> TVDI 温度植被干旱指数</label>
+        <label class="chk"><input type="checkbox" class="sch-idx" value="RSEI"> RSEI 遥感生态指数</label>
+      </div>
+      <button id="btn-add-sch" class="btn primary">＋ 添加任务</button>
+      <span id="sch-status" class="status" aria-live="polite"></span>
+    </div>
+
+    <div class="results-block">
+      <h3>任务列表</h3>
+      <div id="sch-list" class="sch-list"></div>
+    </div>
+  </section>
+
+  <!-- ============ 历史记录 ============ -->
+  <section id="tab-history" class="panel" role="tabpanel">
+    <div class="hist-bar">
+      <div class="hist-tools">
+        <div class="seg seg-tight" id="hist-kind">
+          <label><input type="radio" name="hist-kind" value="all" checked> 全部</label>
+          <label><input type="radio" name="hist-kind" value="download"> 下载</label>
+          <label><input type="radio" name="hist-kind" value="process"> 指数处理</label>
+        </div>
+        <input id="hist-q" class="filter-input" placeholder="搜索场景 / 产品 / 指数…">
+        <label class="chk"><input type="checkbox" id="hist-only-fail"> 仅看失败</label>
+      </div>
+      <div class="hist-tools">
+        <span id="hist-stats" class="hint"></span>
+        <label class="chk"><input type="checkbox" id="btn-hist-all"> 全选</label>
+        <button id="btn-hist-refresh" class="btn small ghost" type="button">↻ 刷新</button>
+        <button id="btn-hist-rerun" class="btn small primary" type="button">重跑所选</button>
+        <button id="btn-hist-del" class="btn small ghost" type="button">删除所选</button>
+        <button id="btn-hist-clear" class="btn small ghost" type="button">清空</button>
+      </div>
+    </div>
+    <p class="hint hist-tip">历史记录保存每次下载与指数处理的完整参数，服务重启后依然可以「按原条件重跑」：下载记录可直接重新下载影像，处理记录会用原来的场景、指数、掩膜/裁剪参数再算一遍（已删除的场景自动跳过）。</p>
+
+    <div id="hist-list" class="hist-list">
+      <div class="hint">加载中…</div>
+    </div>
+  </section>
+
+  <!-- ============ 设置 ============ -->
+  <section id="tab-settings" class="panel" role="tabpanel">
+    <div class="settings-box">
+      <h3>数据源账号</h3>
+      <p class="hint">凭据仅保存在本机 data/credentials.json。哨兵账号在 <a href="https://dataspace.copernicus.eu/" target="_blank">CDSE</a> 注册；Landsat 在 <a href="https://ers.cr.usgs.gov/" target="_blank">USGS ERS</a> 注册并在 Profile 中申请 M2M Token。</p>
+      <p class="hint">Landsat 下载有备用通道：USGS M2M 未开通 MACHINE 权限、登录失败或下载中断时，会自动改用 <b>Microsoft Planetary Computer</b> 公共镜像（匿名可用、无需 USGS 权限），检索也会自动降级到该通道，结果行标注「备用」。</p>
+      <p class="hint">注意：<b>Landsat 8/9 的 L1 只在 USGS 主通道有</b>，公共镜像的 L1 仅覆盖 Landsat 1–5（1972–2013）。要检索/整包下载 L8/9 的 L1，请在此填写 USGS 用户名与 M2M Token，并将产品级别选为 L1；否则请改选 L2。Token 申请与 MACHINE 权限步骤见项目文档《USGS-M2M账号配置指南.md》。</p>
+      <div class="form">
+        <label>哨兵（CDSE）用户名 <input id="s-user"></label>
+        <label>哨兵密码 <input id="s-pass" type="password" placeholder="未设置" autocomplete="new-password"></label>
+        <label>Landsat 用户名 <input id="l-user"></label>
+        <label>Landsat M2M Token <input id="l-token" type="password" placeholder="未设置" autocomplete="new-password"></label>
+        <button id="btn-save-settings" class="btn primary">保存设置</button>
+        <span id="settings-status" class="status" aria-live="polite"></span>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- 目录选择弹窗 -->
+<div id="dir-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="dir-modal-title">
+  <div class="modal-card">
+    <div class="modal-head">
+      <b id="dir-modal-title">选择下载保存目录</b>
+      <button id="dir-close" class="modal-x" title="关闭">×</button>
+    </div>
+    <div class="dir-bar">
+      <button id="dir-up" class="btn small ghost" title="上一级">↑ 上级</button>
+      <input id="dir-path-input" spellcheck="false">
+      <button id="dir-go" class="btn small ghost">前往</button>
+    </div>
+    <div id="dir-drives" class="dir-drives"></div>
+    <div id="dir-list" class="dir-list"></div>
+    <div class="dir-foot">
+      <input id="dir-new-name" placeholder="新建文件夹名称">
+      <button id="dir-mkdir" class="btn small ghost">＋ 新建</button>
+      <span id="dir-free" class="hint"></span>
+      <button id="dir-cancel" class="btn ghost">取消</button>
+      <button id="dir-ok" class="btn primary">选择此目录</button>
+    </div>
+  </div>
+</div>
+
+<!-- 边界预览弹窗 -->
+<div id="clip-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="clip-modal-title">
+  <div class="modal-card clip-card">
+    <div class="modal-head">
+      <b id="clip-modal-title">边界预览</b>
+      <button id="clip-modal-close" class="modal-x" title="关闭">×</button>
+    </div>
+    <div id="clip-map" class="clip-map"></div>
+    <div class="dir-foot">
+      <span id="clip-modal-info" class="hint"></span>
+      <button id="clip-modal-ok" class="btn primary">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- 陆探一号检索助手弹窗 -->
+<div id="lutan-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="lutan-modal-title">
+  <div class="modal-card">
+    <div class="modal-head">
+      <b id="lutan-modal-title">陆探一号 · CRESDA 官网检索引导</b>
+      <button id="lutan-close" class="modal-x" title="关闭">×</button>
+    </div>
+    <div class="lutan-steps-wrap">
+      <p id="lutan-guidance" class="hint"></p>
+      <ol id="lutan-steps" class="lutan-steps"></ol>
+      <p id="lutan-note" class="hint tight"></p>
+    </div>
+    <div class="dir-foot">
+      <span class="hint">下单下载 ZIP 后，到「InSAR 形变」页导入即可处理</span>
+      <button id="lutan-cancel" class="btn ghost">关闭</button>
+      <button id="lutan-open" class="btn primary">打开 CRESDA 官网检索</button>
+    </div>
+  </div>
+</div>
+
+<!-- 参数说明预览弹层（点击各参数旁「?」打开；复用 .modal 焦点/ESC 管理） -->
+<div id="doc-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="doc-title">
+  <div class="modal-card doc-card">
+    <div class="modal-head">
+      <b id="doc-title">参数说明</b>
+      <button id="doc-close" class="modal-x" title="关闭" aria-label="关闭说明">×</button>
+    </div>
+    <div id="doc-body" class="doc-body"></div>
+    <div class="dir-foot">
+      <span class="hint">说明为经验参考，实际阈值请结合研究区标定</span>
+      <button id="doc-ok" class="btn primary">知道了</button>
+    </div>
+  </div>
+</div>
+
+<script src="vendor/leaflet.js"></script>
+<script src="vendor/shp.min.js"></script>
+<script src="param-docs.js"></script>
+<script src="app.js"></script>
+<script src="eco.js"></script>
+</body>
+</html>
